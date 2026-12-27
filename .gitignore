@@ -1,0 +1,42 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+credentials*.json
+token.json
+
+# Private notes, phase documents and study material: kept on this computer only
+private/
+*.docx
+*.pdf
+
+# Local database and logs
+.pgdata/
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+test-results/
+playwright-report/
+coverage/
+*.tsbuildinfo
+
+# Editors, tools and operating system
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

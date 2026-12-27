@@ -1,0 +1,38 @@
+import { useQuery } from "@tanstack/react-query";
+import { Card, Loading, Notice, PageTitle } from "../components/ui";
+import { api, type AuditEntry } from "../lib/api";
+
+const ACTIONS: Record<string, string> = {
+  "workspace.created": "Created the workspace",
+  "login.succeeded": "Signed in",
+  "login.failed": "Wrong password for this account",
+  "password.changed": "Changed their password",
+  "invite.created": "Invited",
+  "invite.revoked": "Cancelled the invitation for",
+  "invite.accepted": "Joined the workspace",
+  "member.updated": "Changed access for",
+};
+
+export function Activity() {
+  const log = useQuery({ queryKey: ["audit"], queryFn: () => api<AuditEntry[]>("/audit") });
+  if (log.isPending) return <Loading />;
+  if (log.error) return <Notice>{log.error.message}</Notice>;
+  return (
+    <>
+      <PageTitle title="Activity">The latest 100 events. This record cannot be edited.</PageTitle>
+      <Card>
+        <ul className="divide-y divide-line">
+          {log.data.map((entry) => (
+            <li key={entry.id} className="py-3 first:pt-0 last:pb-0">
+              <p className="wrap-anywhere">
+                <span className="font-medium">{entry.actor}</span>: {ACTIONS[entry.action] ?? entry.action}{" "}
+                {entry.action !== "workspace.created" && entry.action !== "invite.accepted" && entry.target}
+              </p>
+              <p className="text-sm text-quiet">{new Date(entry.created_at).toLocaleString()}</p>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
+  );
+}

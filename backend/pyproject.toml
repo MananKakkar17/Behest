@@ -1,0 +1,40 @@
+[project]
+name = "behest-api"
+version = "0.1.0"
+description = "Behest API"
+requires-python = ">=3.14"
+dependencies = [
+  "alembic",
+  "argon2-cffi",
+  "email-validator",
+  "fastapi",
+  "httpx",
+  "psycopg[binary]",
+  "pydantic-settings",
+  "sqlalchemy",
+  "tzdata",
+  "uvicorn",
+]
+
+[dependency-groups]
+dev = ["bandit", "pip-audit", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["error::sqlalchemy.exc.SAWarning"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S107", "S311", "S608"]
+# The only interpolation is a constant tuple of table names.
+"migrations/versions/*" = ["S608"]

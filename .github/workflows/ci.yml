@@ -1,0 +1,75 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: behest_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      TEST_OWNER_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/behest_test
+      TEST_APP_URL: postgresql+psycopg://behest_app:behest_dev@127.0.0.1:5432/behest_test
+    defaults:
+      run: { working-directory: backend }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: psql postgresql://postgres:postgres@127.0.0.1:5432/behest_test -c "CREATE ROLE behest_app LOGIN PASSWORD 'behest_dev'"
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run bandit -r app migrations -q
+      - run: uv run pip-audit
+
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: behest_e2e }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      E2E_OWNER_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/behest_e2e
+      E2E_APP_URL: postgresql+psycopg://behest_app:behest_dev@127.0.0.1:5432/behest_e2e
+    defaults:
+      run: { working-directory: frontend }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: astral-sh/setup-uv@v7
+      - run: psql postgresql://postgres:postgres@127.0.0.1:5432/behest_e2e -c "CREATE ROLE behest_app LOGIN PASSWORD 'behest_dev'"
+      - run: uv sync --frozen
+        working-directory: backend
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-results, path: frontend/test-results }
+
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx semgrep scan --config p/python --config p/react --config p/typescript --config p/dockerfile --config p/github-actions --metrics=off --error
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t behest-api backend
+      - run: test "$(docker run --rm behest-api id -u)" != "0"
