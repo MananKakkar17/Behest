@@ -2,5 +2,11 @@ version: 2
 updates:
   - { package-ecosystem: uv, directory: /backend, schedule: { interval: weekly } }
   - { package-ecosystem: npm, directory: /frontend, schedule: { interval: weekly } }
-  - { package-ecosystem: docker, directory: /backend, schedule: { interval: weekly } }
+  # Python stays on the version the tests run on; move both together.
+  - package-ecosystem: docker
+    directory: /backend
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }
