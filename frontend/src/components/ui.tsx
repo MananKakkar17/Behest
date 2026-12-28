@@ -25,7 +25,7 @@ export function Button({
 }
 
 const CONTROL =
-  "min-h-11 w-full rounded-lg border border-field-line bg-surface px-3 text-base text-ink aria-invalid:border-accent";
+  "h-11 w-full rounded-lg border border-field-line bg-surface px-3 text-base text-ink aria-invalid:border-accent";
 
 export function Field({
   label,

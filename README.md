@@ -5,15 +5,15 @@
 Behest is a voice-first operations agent for small businesses: say what you need, approve it, and
 it creates tasks, follow-ups and updates, with role-based access.
 
-> **In development.** The foundation is built. Commands, voice and integrations are not built yet.
+> **In development.** Typed commands work. Voice and integrations are not built yet.
 
 ## Progress
 
 | Phase | What it adds | Status |
 |---|---|---|
 | 0 | Accounts, workspaces, roles, invitations, audit log, security baseline | Built |
-| 1 | Typed command, approval card, task | Next |
-| 2 | Tasks, team views | |
+| 1 | Typed command, approval card, task | Built |
+| 2 | Tasks, team views | Next |
 | 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | |
 | 4 | Voice | |
 | 5 | Hardening | |
@@ -21,6 +21,8 @@ it creates tasks, follow-ups and updates, with role-based access.
 
 ## What works today
 
+- Type a command and get editable approval cards for tasks and follow-ups. Nothing is saved until
+  you approve it.
 - Create a workspace for a business and sign in.
 - Invite people with a one-time link; roles are founder, team lead, team member and finance.
 - Each role sees only what it should. Every check happens on the server.
@@ -28,7 +30,7 @@ it creates tasks, follow-ups and updates, with role-based access.
 
 ## Stack
 
-FastAPI, SQLAlchemy, Alembic, PostgreSQL, React, TypeScript, Vite, Tailwind CSS, Playwright.
+FastAPI, LangGraph, Groq, SQLAlchemy, Alembic, PostgreSQL, React, TypeScript, Vite, Tailwind CSS, Playwright.
 
 ## Run it on your computer (Windows)
 
@@ -37,6 +39,9 @@ Needs Python 3.14, [uv](https://docs.astral.sh/uv/), Node 22 or newer and Postgr
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1
 ```
+
+Commands need a free [Groq](https://console.groq.com) key: copy `backend/.env.example` to
+`backend/.env` and fill in `GROQ_API_KEY`.
 
 API (keep this terminal open):
 
@@ -61,6 +66,15 @@ cd frontend; npx playwright test
 ```
 
 Start the database first. The browser tests use ports 8000 and 4173, so stop the API before them.
+
+## How a command is handled
+
+A LangGraph graph: `extract -> resolve -> wait for approval -> execute`.
+
+- The model only fills in a form. It has no tools, and anything but a task or follow-up is rejected.
+- Dates, teams and people are worked out by code. When it is unsure, the card asks you.
+- The graph pauses until you decide, and its state is kept in PostgreSQL, so a restart loses nothing.
+- Your command and team names go to Groq. Use made-up data.
 
 ## Security
 

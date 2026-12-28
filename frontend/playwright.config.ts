@@ -16,6 +16,7 @@ export default defineConfig({
   },
   projects: [{ name: "desktop", use: { ...devices["Desktop Chrome"], ...(process.env.CI ? {} : { channel: "msedge" }) } }],
   webServer: [
+    { command: "node e2e/fake-model.mjs", url: "http://127.0.0.1:4199", reuseExistingServer: false },
     {
       command: "uv run alembic upgrade head && uv run python -m app.serve",
       cwd: "../backend",
@@ -27,6 +28,8 @@ export default defineConfig({
         MIGRATION_DATABASE_URL: OWNER,
         APP_ORIGIN: "http://localhost:4173",
         COOKIE_SECURE: "true",
+        GROQ_BASE_URL: "http://127.0.0.1:4199/openai/v1",
+        GROQ_API_KEY: "browser-test-key",
         // Cloudflare's published test keys: the real widget, which always passes.
         TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
         TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",

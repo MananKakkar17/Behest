@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 
 from app.config import Settings
 from app.main import create_app
+from tests.fake_model import FakeModel
 
 OWNER_URL = os.environ.get("TEST_OWNER_URL", "postgresql+psycopg://postgres@127.0.0.1:54329/behest_test")
 APP_URL = os.environ.get(
@@ -43,7 +44,11 @@ def clean_database(owner):
     with owner.begin() as c:
         c.execute(text("ALTER TABLE audit_log DISABLE TRIGGER USER"))
         c.execute(
-            text("TRUNCATE workspaces, teams, users, sessions, invites, login_attempts, audit_log CASCADE")
+            text(
+                "TRUNCATE workspaces, teams, users, sessions, invites, login_attempts, audit_log, "
+                "commands, proposed_actions, tasks, followups, "
+                "checkpoints, checkpoint_blobs, checkpoint_writes CASCADE"
+            )
         )
         c.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))
 
@@ -59,12 +64,14 @@ def make_app():
 
     def build(**overrides):
         app = create_app(make_settings(**overrides))
+        app.state.model = FakeModel()
         apps.append(app)
         return app
 
     yield build
     for app in apps:
         app.state.sessions.kw["bind"].dispose()
+        app.state.pipeline.close()
 
 
 @pytest.fixture

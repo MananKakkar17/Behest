@@ -1,5 +1,7 @@
 """Attacks on the request itself: forged origin, missing CSRF token, oversized and junk input."""
 
+import re
+
 import pytest
 from fastapi.routing import APIRoute
 
@@ -25,7 +27,7 @@ def routes(app):
 
 
 def fill(path):
-    return path.replace("{member_id}", SOME_ID).replace("{invite_id}", SOME_ID)
+    return re.sub(r"\{\w+\}", SOME_ID, path)
 
 
 def test_every_route_needs_a_session_unless_listed_as_public(app, client):

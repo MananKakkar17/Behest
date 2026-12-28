@@ -75,3 +75,29 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
     response.status,
   );
 }
+
+export type CardPayload = {
+  title?: string;
+  team_id?: string | null;
+  assignee_id?: string | null;
+  priority?: "low" | "medium" | "high";
+  due_date: string | null;
+};
+export type Action = {
+  id: string;
+  type: "create_task" | "create_followup";
+  state: "pending" | "approved" | "rejected";
+  payload: CardPayload;
+  notes: string[];
+  depends_on: string | null;
+};
+export type CommandResult = { id: string; text: string; unclear: string[]; actions: Action[] };
+export type TaskItem = {
+  id: string;
+  title: string;
+  team: string;
+  assignee: string | null;
+  priority: "low" | "medium" | "high";
+  due_date: string | null;
+  status: string;
+};

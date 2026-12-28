@@ -1,9 +1,18 @@
 """Database tables. Every business row carries `workspace_id`; every query filters on it."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -95,4 +104,66 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(60))
     target: Mapped[str] = mapped_column(String(254), default="")
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = _now()
+
+
+class Command(Base):
+    """One typed request. The LangGraph thread for it has the same id."""
+
+    __tablename__ = "commands"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    text: Mapped[str] = mapped_column(String(1000))
+    model: Mapped[str] = mapped_column(String(80), default="")
+    latency_ms: Mapped[int] = mapped_column(default=0)
+    tokens: Mapped[int] = mapped_column(default=0)
+    unclear: Mapped[list] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = _now()
+
+
+class ProposedAction(Base):
+    """What an approval card shows. Nothing happens until its state becomes approved."""
+
+    __tablename__ = "proposed_actions"
+    __table_args__ = (
+        UniqueConstraint("command_id", "position"),
+        CheckConstraint("state IN ('pending', 'approved', 'rejected')", name="actions_state"),
+    )
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    command_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("commands.id"), index=True)
+    position: Mapped[int]
+    type: Mapped[str] = mapped_column(String(40))
+    payload: Mapped[dict] = mapped_column(JSONB)
+    notes: Mapped[list] = mapped_column(JSONB, default=list)
+    depends_on: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("proposed_actions.id"))
+    state: Mapped[str] = mapped_column(String(10), default="pending")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (CheckConstraint("priority IN ('low', 'medium', 'high')", name="tasks_priority"),)
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("teams.id"), index=True)
+    assignee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    title: Mapped[str] = mapped_column(String(200))
+    priority: Mapped[str] = mapped_column(String(10))
+    due_date: Mapped[date | None]
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
+    created_at: Mapped[datetime] = _now()
+
+
+class FollowUp(Base):
+    __tablename__ = "followups"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id"), index=True)
+    due_date: Mapped[date]
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
     created_at: Mapped[datetime] = _now()

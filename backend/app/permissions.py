@@ -14,11 +14,14 @@ class Permission(StrEnum):
     MANAGE_MEMBERS = "manage_members"
     VIEW_AUDIT = "view_audit"
     VIEW_TEAM = "view_team"
+    CREATE_TASKS = "create_tasks"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
-    Role.FOUNDER: frozenset({Permission.MANAGE_MEMBERS, Permission.VIEW_AUDIT, Permission.VIEW_TEAM}),
-    Role.TEAM_LEAD: frozenset({Permission.VIEW_TEAM}),
+    Role.FOUNDER: frozenset(
+        {Permission.MANAGE_MEMBERS, Permission.VIEW_AUDIT, Permission.VIEW_TEAM, Permission.CREATE_TASKS}
+    ),
+    Role.TEAM_LEAD: frozenset({Permission.VIEW_TEAM, Permission.CREATE_TASKS}),
     Role.MEMBER: frozenset({Permission.VIEW_TEAM}),
     Role.FINANCE: frozenset(),
 }

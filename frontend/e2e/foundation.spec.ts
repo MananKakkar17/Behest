@@ -1,53 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
-import { type Browser, expect, type Page, test } from "@playwright/test";
-
-const PASSWORD = `Test-passphrase-${Date.now()}`;
-const unique = (name: string) => `${name}.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.com`;
-
-/** Fails the test on script errors or anything the Content Security Policy blocked. */
-function watch(page: Page, problems: string[]) {
-  page.on("pageerror", (error) => problems.push(error.message));
-  page.on("console", (message) => {
-    const text = message.text();
-    const ours = !message.location().url.includes("challenges.cloudflare.com");
-    if (ours && /Content Security Policy|Refused to/.test(text)) problems.push(text);
-  });
-}
-
-async function open(browser: Browser, problems: string[]) {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  watch(page, problems);
-  return page;
-}
-
-async function signUp(page: Page, email: string, business = "Lotus Skincare") {
-  await page.goto("/signup");
-  await page.getByLabel("Business name").fill(business);
-  await page.getByLabel("Your name").fill("Asha");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByLabel("Password").fill(PASSWORD);
-  // The human check has to hand over its token first.
-  await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 30_000 });
-  await page.getByRole("button", { name: "Create workspace" }).click();
-  await expect(page.getByRole("heading", { name: "Hello, Asha" })).toBeVisible();
-}
-
-async function checkPage(page: Page, label: string, widths = [320, 360, 768, 1280]) {
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: 800 });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, `${label} scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: `test-results/screens/${label}-${width}.png`, fullPage: true });
-  }
-  const axe = await new AxeBuilder({ page }).exclude("iframe").analyze();
-  expect(
-    axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`),
-    `${label} accessibility`,
-  ).toEqual([]);
-}
+import { expect, test } from "@playwright/test";
+import { checkPage, open, PASSWORD, signUp, unique, watch } from "./helpers";
 
 test("founder sets up a workspace, a member joins, and access is enforced", async ({ browser }) => {
   const problems: string[] = [];

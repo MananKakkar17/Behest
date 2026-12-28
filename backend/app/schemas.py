@@ -6,7 +6,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 
 class Input(BaseModel):
@@ -55,6 +63,18 @@ class LoginIn(Input):
 class PasswordChangeIn(Input):
     current_password: Secret
     new_password: Secret
+
+
+class CommandIn(Input):
+    text: str = Field(max_length=1000)
+
+    @field_validator("text")
+    @classmethod
+    def readable(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value or not value.isprintable():
+            raise ValueError("Type a command")
+        return value
 
 
 class InviteIn(Input):

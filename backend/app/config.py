@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 0
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
+    # The server's own Groq key. Phase 3 lets each workspace add its own.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_fallback_model: str = "openai/gpt-oss-20b"
+    commands_per_user_per_day: int = 50
+    commands_per_workspace_per_day: int = 200
+    commands_in_total_per_day: int = 500
 
     @property
     def is_production(self) -> bool:
@@ -39,6 +47,8 @@ class Settings(BaseSettings):
             problems.append("APP_ORIGIN must use https")
         if not self.cookie_secure:
             problems.append("COOKIE_SECURE must be true")
+        if not self.groq_base_url.startswith("https://"):
+            problems.append("GROQ_BASE_URL must use https")
         if not (self.turnstile_site_key and self.turnstile_secret_key):
             problems.append("Turnstile keys are required")
         if not any(f"sslmode={m}" in self.database_url for m in ("require", "verify-ca", "verify-full")):

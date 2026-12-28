@@ -5,6 +5,9 @@ import { api, type AuditEntry } from "../lib/api";
 const ACTIONS: Record<string, string> = {
   "workspace.created": "Created the workspace",
   "login.succeeded": "Signed in",
+  "task.created": "Created the task",
+  "followup.created": "Set a follow-up for",
+  "action.rejected": "Rejected a card",
   "login.failed": "Wrong password for this account",
   "password.changed": "Changed their password",
   "invite.created": "Invited",
