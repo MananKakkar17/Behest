@@ -3,8 +3,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.security.vault import parse_keys
 
 
 class Settings(BaseSettings):
@@ -19,14 +21,17 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 0
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
-    # The server's own Groq key. Phase 3 lets each workspace add its own.
+    # The server's own Groq key. A workspace may add its own instead.
     groq_api_key: SecretStr = SecretStr("")
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "openai/gpt-oss-120b"
     groq_fallback_model: str = "openai/gpt-oss-20b"
-    commands_per_user_per_day: int = 50
-    commands_per_workspace_per_day: int = 200
-    commands_in_total_per_day: int = 500
+    # Encrypts the keys businesses give us: 32 random bytes, base64. Required in production.
+    secrets_key: SecretStr = SecretStr("")
+    # The free tier allows about 100 requests a day for each of the two models.
+    commands_per_user_per_day: int = 30
+    commands_per_workspace_per_day: int = 100
+    commands_in_total_per_day: int = 200
 
     @property
     def is_production(self) -> bool:
@@ -36,6 +41,12 @@ class Settings(BaseSettings):
     def session_cookie(self) -> str:
         # The __Host- prefix makes browsers refuse the cookie unless it is Secure and host-only.
         return "__Host-behest_session" if self.cookie_secure else "behest_session"
+
+    @field_validator("secrets_key")
+    @classmethod
+    def usable(cls, value: SecretStr) -> SecretStr:
+        parse_keys(value.get_secret_value())
+        return value
 
     @model_validator(mode="after")
     def refuse_unsafe_production(self) -> Settings:
@@ -49,6 +60,8 @@ class Settings(BaseSettings):
             problems.append("COOKIE_SECURE must be true")
         if not self.groq_base_url.startswith("https://"):
             problems.append("GROQ_BASE_URL must use https")
+        if not self.secrets_key.get_secret_value():
+            problems.append("SECRETS_KEY is required")
         if not (self.turnstile_site_key and self.turnstile_secret_key):
             problems.append("Turnstile keys are required")
         if not any(f"sslmode={m}" in self.database_url for m in ("require", "verify-ca", "verify-full")):

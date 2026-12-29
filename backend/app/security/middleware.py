@@ -53,8 +53,11 @@ class SecurityMiddleware:
             body = {"detail": detail, "request_id": request_id}
             await JSONResponse(body, status)(scope, receive, send_wrapper)
 
-        # Browsers always send Origin on POST, PATCH and DELETE, so anything else is refused.
-        if scope["method"] not in SAFE_METHODS and headers.get("origin") != self.settings.app_origin:
+        # Browsers always send Origin on POST, PATCH and DELETE, so anything else is refused. The one
+        # exception is the MCP address: assistants are not browsers, and it takes a token, never cookies.
+        origin = headers.get("origin")
+        agent = scope["path"] == "/api/mcp" and origin is None
+        if scope["method"] not in SAFE_METHODS and origin != self.settings.app_origin and not agent:
             log.warning("origin_refused path=%s request_id=%s", scope["path"], request_id)
             return await refuse(403, "Request origin not allowed")
 

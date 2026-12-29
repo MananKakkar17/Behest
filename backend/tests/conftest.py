@@ -1,5 +1,6 @@
 """Tests run against a real PostgreSQL, with the app connected as its restricted role."""
 
+import base64
 import itertools
 import os
 
@@ -19,6 +20,7 @@ APP_URL = os.environ.get(
 )
 ORIGIN = "https://testserver"
 PASSWORD = "Correct-Horse-Battery-9"
+SECRETS_KEY = base64.urlsafe_b64encode(b"test-only-key-test-only-key-1234").decode()
 _emails = itertools.count(1)
 
 
@@ -47,14 +49,14 @@ def clean_database(owner):
             text(
                 "TRUNCATE workspaces, teams, users, sessions, invites, login_attempts, audit_log, "
                 "commands, proposed_actions, tasks, followups, "
-                "checkpoints, checkpoint_blobs, checkpoint_writes CASCADE"
+                "checkpoints, checkpoint_blobs, checkpoint_writes, workspace_keys, agent_tokens CASCADE"
             )
         )
         c.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))
 
 
 def make_settings(**overrides) -> Settings:
-    values = {"env": "test", "database_url": APP_URL, "app_origin": ORIGIN}
+    values = {"env": "test", "database_url": APP_URL, "app_origin": ORIGIN, "secrets_key": SECRETS_KEY}
     return Settings(_env_file=None, **{**values, **overrides})
 
 

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -9,8 +10,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    LargeBinary,
+    Numeric,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -119,6 +123,8 @@ class Command(Base):
     latency_ms: Mapped[int] = mapped_column(default=0)
     tokens: Mapped[int] = mapped_column(default=0)
     unclear: Mapped[list] = mapped_column(JSONB, default=list)
+    source: Mapped[str] = mapped_column(String(60), default="")  # the agent's name, or "" for typed
+    uses_server_key: Mapped[bool] = mapped_column(default=True)  # did it spend our free quota?
     created_at: Mapped[datetime] = _now()
 
 
@@ -144,7 +150,12 @@ class ProposedAction(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
-    __table_args__ = (CheckConstraint("priority IN ('low', 'medium', 'high')", name="tasks_priority"),)
+    __table_args__ = (
+        CheckConstraint("priority IN ('low', 'medium', 'high')", name="tasks_priority"),
+        CheckConstraint("status IN ('open', 'in_progress', 'done')", name="tasks_status"),
+        CheckConstraint("payment_status IN ('unpaid', 'paid')", name="tasks_payment"),
+        CheckConstraint("amount >= 0", name="tasks_amount"),
+    )
     id: Mapped[uuid.UUID] = _id()
     workspace_id: Mapped[uuid.UUID] = _workspace_fk()
     team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("teams.id"), index=True)
@@ -153,6 +164,11 @@ class Task(Base):
     priority: Mapped[str] = mapped_column(String(10))
     due_date: Mapped[date | None]
     status: Mapped[str] = mapped_column(String(20), default="open")
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    vendor: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    for_finance: Mapped[bool] = mapped_column(default=False, server_default=false())
+    payment_status: Mapped[str] = mapped_column(String(10), default="unpaid", server_default="unpaid")
+    notes: Mapped[str] = mapped_column(String(2000), default="", server_default="")  # never sent to finance
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
     created_at: Mapped[datetime] = _now()
@@ -167,3 +183,29 @@ class FollowUp(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
     created_at: Mapped[datetime] = _now()
+
+
+class WorkspaceKey(Base):
+    """A business's own model key, encrypted. Only its last four characters are ever shown."""
+
+    __tablename__ = "workspace_keys"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    encrypted: Mapped[bytes] = mapped_column(LargeBinary)
+    last4: Mapped[str] = mapped_column(String(4))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = _now()
+
+
+class AgentToken(Base):
+    """Lets a person's own assistant propose work in their name. Only the hash is stored."""
+
+    __tablename__ = "agent_tokens"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(40))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    last4: Mapped[str] = mapped_column(String(4))
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api, type CommandResult, type Member, type Team } from "../lib/api";
 import type { Me } from "../lib/api";
 import { ActionCard } from "./ActionCard";
@@ -12,9 +12,26 @@ export function Commands({ me }: { me: Me }) {
   const founder = me.role === "founder";
   const pending = useQuery({
     queryKey: ["pending"],
-    queryFn: () => api<CommandResult[]>("/commands/pending"),
-    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const waiting = await api<CommandResult[]>("/commands/pending");
+      const shown = client.getQueryData<CommandResult[]>(["pending"]) ?? [];
+      // Cards decided during this visit stay on screen; anything new goes on top.
+      const kept = shown.flatMap((old) => {
+        const now = waiting.find((command) => command.id === old.id);
+        if (now) return [now];
+        return old.actions.every((action) => action.state !== "pending") ? [old] : [];
+      });
+      return [...waiting.filter((command) => !shown.some((old) => old.id === command.id)), ...kept];
+    },
   });
+  // An assistant may have added cards while you were in another window. No timer, so that a page left
+  // open does not keep the session alive.
+  const { refetch } = pending;
+  useEffect(() => {
+    const check = () => void refetch();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [refetch]);
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => api<Team[]>("/teams") });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api<Member[]>("/members") });
 
@@ -65,6 +82,7 @@ export function Commands({ me }: { me: Me }) {
       <Notice>{pending.error?.message ?? teams.error?.message ?? members.error?.message}</Notice>
       {pending.data?.map((command) => (
         <Card key={command.id}>
+          {command.source && <p className="text-sm text-quiet wrap-anywhere">Proposed by {command.source}</p>}
           <p className="mb-3 font-medium wrap-anywhere">{command.text}</p>
           {command.unclear.map((note) => (
             <p key={note} className="mb-3 text-accent-text wrap-anywhere">

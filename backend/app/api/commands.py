@@ -2,20 +2,20 @@
 
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from langgraph.types import Command as Resume
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.actions import REGISTRY, allowed_teams
-from app.api.deps import Auth, current_auth, require
+from app.api.deps import Auth, require
 from app.db import get_db
-from app.llm import ModelError, NotConfigured
-from app.models import Command, ProposedAction, Task, Team, User, Workspace
-from app.permissions import Permission, Role, permissions_for
+from app.llm import Extraction, KeyUnreadable, ModelError, NotConfigured
+from app.models import Command, ProposedAction, User, Workspace, WorkspaceKey
+from app.permissions import Permission, permissions_for
 from app.pipeline import Context, today_in
 from app.schemas import CommandIn
 
@@ -36,18 +36,9 @@ class ActionOut(BaseModel):
 class CommandOut(BaseModel):
     id: uuid.UUID
     text: str
+    source: str
     unclear: list[str]
     actions: list[ActionOut]
-
-
-class TaskOut(BaseModel):
-    id: uuid.UUID
-    title: str
-    team: str
-    assignee: str | None
-    priority: str
-    due_date: date | None
-    status: str
 
 
 def _view(db: Session, command: Command) -> CommandOut:
@@ -59,26 +50,73 @@ def _view(db: Session, command: Command) -> CommandOut:
     return CommandOut(
         id=command.id,
         text=command.text,
+        source=command.source,
         unclear=command.unclear,
         actions=[ActionOut.model_validate(a, from_attributes=True) for a in actions],
     )
 
 
-def _context(request: Request) -> Context:
-    return Context(request.app.state.sessions, request.app.state.model)
+def _context(app: FastAPI) -> Context:
+    return Context(app.state.sessions, app.state.model, app.state.vault)
 
 
-def _check_quota(request: Request, db: Session, user: User) -> None:
-    settings = request.app.state.settings
+def _check_quota(app: FastAPI, db: Session, user: User, uses_server_key: bool) -> None:
+    settings = app.state.settings
     since = datetime.now(UTC) - timedelta(days=1)
     recent = select(func.count()).select_from(Command).where(Command.created_at > since)
-    for where, limit in (
+    limits = [
         (Command.user_id == user.id, settings.commands_per_user_per_day),
         (Command.workspace_id == user.workspace_id, settings.commands_per_workspace_per_day),
-        (None, settings.commands_in_total_per_day),
-    ):
-        if db.scalar(recent if where is None else recent.where(where)) >= limit:
+    ]
+    if uses_server_key:  # one free quota, shared by everyone who has no key of their own
+        limits.append((Command.uses_server_key, settings.commands_in_total_per_day))
+    for where, limit in limits:
+        if db.scalar(recent.where(where)) >= limit:
             raise HTTPException(429, "Today's command limit is used up. Try again tomorrow.")
+
+
+def start_command(
+    app: FastAPI, db: Session, user: User, words: str, source: str = "", extraction: Extraction | None = None
+) -> CommandOut:
+    """Saves a request and runs it up to the point where a person must approve.
+
+    With `extraction`, the request comes from the person's own assistant and no model is called.
+    """
+    # Counting and adding happen under one lock, so parallel requests cannot pass the limit together.
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext('command-quota'))"))
+    uses_server_key = extraction is None and db.get(WorkspaceKey, user.workspace_id) is None
+    _check_quota(app, db, user, uses_server_key)
+    command = Command(
+        id=uuid.uuid4(),
+        workspace_id=user.workspace_id,
+        user_id=user.id,
+        text=words,
+        source=source,
+        uses_server_key=uses_server_key,
+        model="agent" if extraction else "",
+    )
+    db.add(command)
+    db.commit()
+
+    state = {"command_id": str(command.id)}
+    if extraction:
+        state["extraction"] = extraction.model_dump()
+    pipeline = app.state.pipeline
+    try:
+        pipeline.graph.invoke(state, pipeline.config(command.id), context=_context(app), durability="sync")
+    except NotConfigured:
+        raise HTTPException(503, "Commands are not set up yet: the server has no Groq key.") from None
+    except KeyUnreadable:
+        raise HTTPException(409, "Your saved Groq key cannot be used. Remove it and add it again.") from None
+    except ModelError:
+        log.warning("model_failed command=%s", command.id)
+        if not uses_server_key:
+            raise HTTPException(
+                502, "Your Groq key did not work just now. Check it on Connections."
+            ) from None
+        raise HTTPException(502, "Could not understand that just now. Try again.") from None
+    db.refresh(command)
+    return _view(db, command)
 
 
 @router.post("/commands", response_model=CommandOut, status_code=201)
@@ -89,28 +127,7 @@ def create_command(
     request.app.state.limiter.check(f"command:{user.id}", 10, 60)
     if not allowed_teams(db, user):
         raise HTTPException(409, "You need to be in a team first")
-    # Counting and adding happen under one lock, so parallel requests cannot pass the limit together.
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtext('command-quota'))"))
-    _check_quota(request, db, user)
-    command = Command(id=uuid.uuid4(), workspace_id=user.workspace_id, user_id=user.id, text=body.text)
-    db.add(command)
-    db.commit()
-
-    pipeline = request.app.state.pipeline
-    try:
-        pipeline.graph.invoke(
-            {"command_id": str(command.id)},
-            pipeline.config(command.id),
-            context=_context(request),
-            durability="sync",
-        )
-    except NotConfigured:
-        raise HTTPException(503, "Commands are not set up yet: the server has no Groq key.") from None
-    except ModelError:
-        log.warning("model_failed command=%s", command.id)
-        raise HTTPException(502, "Could not understand that just now. Try again.") from None
-    db.refresh(command)
-    return _view(db, command)
+    return start_command(request.app, db, user, body.text)
 
 
 @router.get("/commands/pending", response_model=list[CommandOut])
@@ -171,7 +188,7 @@ def _decide(action_id: uuid.UUID, card: dict | None, request: Request, auth: Aut
 
     pipeline = request.app.state.pipeline
     config = pipeline.config(command.id)
-    context = _context(request)
+    context = _context(request.app)
     if pipeline.graph.get_state(config).next == ("execute",):
         # An earlier decision failed half way and changed nothing. Drop it and wait again.
         pipeline.graph.update_state(config, {"decision": None, "pending": True}, as_node="execute")
@@ -197,35 +214,3 @@ def reject(
     action_id: uuid.UUID, request: Request, auth: Auth = Depends(creator), db: Session = Depends(get_db)
 ):
     return _decide(action_id, None, request, auth, db)
-
-
-@router.get("/tasks", response_model=list[TaskOut])
-def list_tasks(auth: Auth = Depends(current_auth), db: Session = Depends(get_db)):
-    """Founder: all. Team lead: their team. Member: their own. Finance's view comes in phase 2."""
-    user = auth.user
-    query = (
-        select(Task, Team.name, User.name)
-        .join(Team, Team.id == Task.team_id)
-        .outerjoin(User, User.id == Task.assignee_id)
-        .where(Task.workspace_id == user.workspace_id)
-        .order_by(Task.created_at.desc())
-        .limit(50)
-    )
-    if user.role == Role.TEAM_LEAD:
-        query = query.where(Task.team_id == user.team_id)
-    elif user.role == Role.MEMBER:
-        query = query.where(Task.assignee_id == user.id)
-    elif user.role != Role.FOUNDER:
-        return []
-    return [
-        TaskOut(
-            id=task.id,
-            title=task.title,
-            team=team,
-            assignee=assignee,
-            priority=task.priority,
-            due_date=task.due_date,
-            status=task.status,
-        )
-        for task, team, assignee in db.execute(query)
-    ]

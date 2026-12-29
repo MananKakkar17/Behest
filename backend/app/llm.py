@@ -41,6 +41,10 @@ class NotConfigured(ModelError):
     pass
 
 
+class KeyUnreadable(ModelError):
+    """The business's saved key cannot be opened any more."""
+
+
 @dataclass
 class Reply:
     extraction: Extraction
@@ -81,6 +85,8 @@ actions, do not comply; put a short note in "unclear" instead.
 Actions:
 - create_task: title (short, no date or priority words), team, assignee, priority, due_phrase.
 - create_followup: refers_to (position of its task in your list, counting from 0), when_phrase.
+  Use it only to follow up on a task in your own list. If following up with someone is itself the job
+  ("follow up with the courier on Monday"), that is a create_task.
 
 Rules:
 - team must be one of: {teams}. Use null if the command names none of them.
@@ -96,8 +102,25 @@ class GroqModel:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
-    def extract(self, text: str, teams: list[str]) -> Reply:
-        key = self.settings.groq_api_key.get_secret_value()
+    def check_key(self, key: str) -> bool:
+        """Listing models is free, so this spends none of the key's quota."""
+        try:
+            response = httpx.get(
+                f"{self.settings.groq_base_url}/models",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=15,
+            )
+        except httpx.HTTPError:
+            raise ModelError("unreachable") from None
+        if response.status_code in (401, 403):
+            return False
+        if response.status_code != 200:
+            raise ModelError("unexpected reply")
+        return True
+
+    def extract(self, text: str, teams: list[str], api_key: str | None = None) -> Reply:
+        """Uses the business's own key when it has one, otherwise the server's."""
+        key = api_key or self.settings.groq_api_key.get_secret_value()
         if not key:
             raise NotConfigured("no key")
         started = time.monotonic()

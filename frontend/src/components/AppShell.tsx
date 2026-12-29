@@ -12,6 +12,7 @@ export function AppShell({ me }: { me: Me }) {
     { to: "/", label: "Home" },
     { to: "/team", label: "Team" },
     ...(me.permissions.includes("view_audit") ? [{ to: "/activity", label: "Activity" }] : []),
+    ...(me.permissions.includes("create_tasks") ? [{ to: "/connections", label: "Connections" }] : []),
     { to: "/account", label: "Account" },
   ];
 

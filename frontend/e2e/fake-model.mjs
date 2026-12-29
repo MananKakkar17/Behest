@@ -10,7 +10,11 @@ createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => (body += chunk));
   request.on("end", () => {
-    if (request.method !== "POST") return response.end("ready");
+    if (request.method !== "POST") {
+      // Listing models is how a business's key is checked.
+      response.statusCode = request.headers.authorization?.includes("refused") ? 401 : 200;
+      return response.end("ready");
+    }
     const command = JSON.parse(body).messages.at(-1).content;
     const extraction = {
       actions: [

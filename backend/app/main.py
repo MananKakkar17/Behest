@@ -5,8 +5,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.routing import Route
 
-from app.api import activity, auth, commands, team
+from app import mcp_server
+from app.api import activity, auth, commands, connections, tasks, team
 from app.config import Settings, get_settings
 from app.db import make_session_factory
 from app.llm import GroqModel
@@ -14,13 +16,15 @@ from app.pipeline import Pipeline
 from app.security.client import client_ip
 from app.security.middleware import SecurityMiddleware
 from app.security.ratelimit import RateLimiter
+from app.security.vault import Vault
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
+    async with app.state.mcp_sessions.run():
+        yield
     app.state.pipeline.close()
 
 
@@ -39,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.limiter = RateLimiter()
     app.state.model = GroqModel(settings)
     app.state.pipeline = Pipeline(settings.database_url)
+    app.state.vault = Vault(settings.secrets_key.get_secret_value())
 
     @app.middleware("http")
     async def overall_limit(request: Request, call_next):
@@ -71,4 +76,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(team.router)
     app.include_router(activity.router)
     app.include_router(commands.router)
+    app.include_router(tasks.router)
+    app.include_router(connections.router)
+    agent_endpoint, app.state.mcp_sessions = mcp_server.build(app)
+    app.router.routes.append(Route(mcp_server.PATH, agent_endpoint, methods=["POST"]))
     return app

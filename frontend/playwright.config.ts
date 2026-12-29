@@ -28,8 +28,10 @@ export default defineConfig({
         MIGRATION_DATABASE_URL: OWNER,
         APP_ORIGIN: "http://localhost:4173",
         COOKIE_SECURE: "true",
+        TRUSTED_PROXY_HOPS: "1",
         GROQ_BASE_URL: "http://127.0.0.1:4199/openai/v1",
         GROQ_API_KEY: "browser-test-key",
+        SECRETS_KEY: Buffer.from("browser-test-key-browser-test-12").toString("base64url") + "=",
         // Cloudflare's published test keys: the real widget, which always passes.
         TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
         TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",

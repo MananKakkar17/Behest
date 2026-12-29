@@ -4,6 +4,17 @@ import { type Browser, expect, type Page } from "@playwright/test";
 export const PASSWORD = `Test-passphrase-${Date.now()}`;
 export const unique = (name: string) => `${name}.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.com`;
 
+/**
+ * The server limits sign-ups and requests from one address, and a test run is one address. Each page
+ * gets its own, the way a proxy would report it. The limits themselves are covered by backend tests.
+ */
+export async function ownAddress(page: Page) {
+  const address = `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.1`;
+  await page.route("**/api/**", (route) =>
+    route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": address } }),
+  );
+}
+
 /** Fails the test on script errors or anything the Content Security Policy blocked. */
 export function watch(page: Page, problems: string[]) {
   page.on("pageerror", (error) => problems.push(error.message));
@@ -18,10 +29,12 @@ export async function open(browser: Browser, problems: string[]) {
   const context = await browser.newContext();
   const page = await context.newPage();
   watch(page, problems);
+  await ownAddress(page);
   return page;
 }
 
 export async function signUp(page: Page, email: string, business = "Lotus Skincare") {
+  await ownAddress(page);
   await page.goto("/signup");
   await page.getByLabel("Business name").fill(business);
   await page.getByLabel("Your name").fill("Asha");

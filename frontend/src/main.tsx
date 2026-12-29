@@ -11,6 +11,7 @@ import { useMe } from "./lib/session";
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
 import { AcceptInvite, Login, Signup } from "./pages/Auth";
+import { Connections } from "./pages/Connections";
 import { Home } from "./pages/Home";
 import { Team } from "./pages/Team";
 
@@ -47,6 +48,9 @@ function App() {
         <Route path="/" element={<Home me={user} />} />
         <Route path="/team" element={<Team me={user} />} />
         <Route path="/account" element={<Account me={user} />} />
+        {user.permissions.includes("create_tasks") && (
+          <Route path="/connections" element={<Connections me={user} />} />
+        )}
         {user.permissions.includes("view_audit") && <Route path="/activity" element={<Activity />} />}
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

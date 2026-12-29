@@ -17,9 +17,17 @@ class FakeModel:
         self.unclear: list[str] = []
         self.error: Exception | None = None
         self.seen: list[tuple[str, list[str]]] = []
+        self.keys: list[str | None] = []  # which key each call was made with
+        self.key_accepted = True
 
-    def extract(self, text: str, teams: list[str]) -> Reply:
+    def check_key(self, key: str) -> bool:
+        if self.error:
+            raise self.error
+        return self.key_accepted
+
+    def extract(self, text: str, teams: list[str], api_key: str | None = None) -> Reply:
         self.seen.append((text, teams))
+        self.keys.append(api_key)
         if self.error:
             raise self.error
         extraction = Extraction.model_validate({"actions": self.actions, "unclear": self.unclear})

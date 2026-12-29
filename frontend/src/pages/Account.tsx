@@ -34,7 +34,7 @@ export function Account({ me }: { me: Me }) {
         <form onSubmit={submit} className="grid max-w-sm grid-cols-1 gap-3">
           <Notice>{error && !Object.keys(error.fields).length && error.message}</Notice>
           <Field label="Current password" name="current_password" type="password" autoComplete="current-password" required error={error?.fields.current_password} />
-          <Field label="New password" name="new_password" type="password" autoComplete="new-password" required hint="At least 12 characters. Other devices are signed out." error={error?.fields.new_password} />
+          <Field label="New password" name="new_password" type="password" autoComplete="new-password" required hint="At least 12 characters. Other devices and assistants are disconnected." error={error?.fields.new_password} />
           <Button type="submit" busy={busy} className="justify-self-start">
             Change password
           </Button>

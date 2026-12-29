@@ -91,13 +91,39 @@ export type Action = {
   notes: string[];
   depends_on: string | null;
 };
-export type CommandResult = { id: string; text: string; unclear: string[]; actions: Action[] };
+export type CommandResult = { id: string; text: string; source: string; unclear: string[]; actions: Action[] };
+export type TaskStatus = "open" | "in_progress" | "done";
+/** Finance is sent only the first block; everyone else gets the rest too. */
 export type TaskItem = {
   id: string;
   title: string;
-  team: string;
-  assignee: string | null;
-  priority: "low" | "medium" | "high";
+  amount: string | null;
+  vendor: string;
   due_date: string | null;
-  status: string;
+  overdue: boolean;
+  status: TaskStatus;
+  payment_status: "unpaid" | "paid";
+  editable: string[];
+  team_id?: string;
+  team?: string;
+  assignee_id?: string | null;
+  assignee?: string | null;
+  priority?: "low" | "medium" | "high";
+  for_finance?: boolean;
+  notes?: string;
+  followups?: string[];
+};
+export type Connections = {
+  builtin_ready: boolean;
+  own_keys_ready: boolean;
+  groq: { last4: string; added_at: string } | null;
+};
+export type AgentToken = {
+  id: string;
+  name: string;
+  owner: string;
+  last4: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
 };

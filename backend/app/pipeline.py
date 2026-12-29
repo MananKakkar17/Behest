@@ -1,7 +1,7 @@
 """The command pipeline, as a LangGraph graph.
 
     extract -> resolve -> wait for approval -> execute
-                               ^                  |
+    (skipped for an agent)     ^                  |
                                +--- while any card is still pending
 
 `wait` uses LangGraph's interrupt: the run stops, its state is saved in PostgreSQL, and it carries on
@@ -32,9 +32,10 @@ from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from app import audit, dates  # noqa: E402
 from app.actions import REGISTRY, allowed_teams  # noqa: E402
-from app.llm import Extraction, GroqModel  # noqa: E402
-from app.models import Command, ProposedAction, Team, User, Workspace  # noqa: E402
+from app.llm import Extraction, GroqModel, KeyUnreadable  # noqa: E402
+from app.models import Command, ProposedAction, Team, User, Workspace, WorkspaceKey  # noqa: E402
 from app.permissions import Role  # noqa: E402
+from app.security.vault import Unreadable, Vault  # noqa: E402
 
 
 class State(TypedDict, total=False):
@@ -48,6 +49,7 @@ class State(TypedDict, total=False):
 class Context:
     sessions: sessionmaker[Session]
     model: GroqModel
+    vault: Vault
 
 
 def today_in(timezone: str) -> date:
@@ -57,13 +59,26 @@ def today_in(timezone: str) -> date:
         return datetime.now(UTC).date()
 
 
+def _start(state: State) -> str:
+    # A person's own assistant sends the form already filled in, so no model is needed.
+    return "resolve" if state.get("extraction") else "extract"
+
+
 def extract(state: State, runtime: Runtime[Context]) -> State:
     with runtime.context.sessions() as db:
         command = db.get(Command, uuid.UUID(state["command_id"]))
         text = command.text
         teams = list(db.scalars(select(Team.name).where(Team.workspace_id == command.workspace_id)))
+        own_key = None
+        if not command.uses_server_key:
+            stored = db.get(WorkspaceKey, command.workspace_id)
+            try:
+                # Kept in a local variable only: it must never reach the saved graph state.
+                own_key = runtime.context.vault.open(command.workspace_id, stored.encrypted)
+            except Unreadable, AttributeError:
+                raise KeyUnreadable("saved key cannot be used") from None
     # No database connection is held while waiting for the model.
-    reply = runtime.context.model.extract(text, sorted(teams))
+    reply = runtime.context.model.extract(text, sorted(teams), own_key)
     with runtime.context.sessions() as db:
         command = db.get(Command, uuid.UUID(state["command_id"]))
         command.model, command.tokens, command.latency_ms = reply.model, reply.tokens, reply.latency_ms
@@ -92,7 +107,7 @@ def resolve(state: State, runtime: Runtime[Context]) -> State:
         today = today_in(db.get(Workspace, command.workspace_id).timezone)
         teams = allowed_teams(db, user)
         unclear = [note[:200] for note in extraction.unclear]
-        saved: dict[int, uuid.UUID] = {}
+        saved: dict[int, tuple[uuid.UUID, date | None]] = {}  # task position: its card and date
 
         for position, item in enumerate(extraction.actions):
             notes: list[str] = []
@@ -129,11 +144,13 @@ def resolve(state: State, runtime: Runtime[Context]) -> State:
                     "due_date": due.isoformat() if due else None,
                 }
             else:
-                depends_on = saved.get(item.refers_to if item.refers_to is not None else position - 1)
-                if depends_on is None:
+                task = saved.get(item.refers_to if item.refers_to is not None else position - 1)
+                if task is None:
                     unclear.append("A follow-up had no task to belong to, so it was left out.")
                     continue
-                due = dates.resolve(item.when_phrase, today) if item.when_phrase else None
+                depends_on, task_due = task
+                phrase = item.when_phrase
+                due = dates.resolve_follow_up(phrase, today, task_due) if phrase else None
                 if not due:
                     notes.append("Pick a date for the follow-up.")
                 payload = {"due_date": due.isoformat() if due else None}
@@ -151,7 +168,7 @@ def resolve(state: State, runtime: Runtime[Context]) -> State:
             db.add(action)
             db.flush()
             if item.type == "create_task":
-                saved[position] = action.id
+                saved[position] = (action.id, due)
         command.unclear = unclear
         db.commit()
         return {"pending": _pending(db, state["command_id"])}
@@ -229,7 +246,7 @@ class Pipeline:
         builder.add_node("resolve", resolve)
         builder.add_node("wait", wait_for_approval)
         builder.add_node("execute", execute)
-        builder.add_edge(START, "extract")
+        builder.add_conditional_edges(START, _start, ["extract", "resolve"])
         builder.add_edge("extract", "resolve")
         builder.add_conditional_edges("resolve", _next, ["wait", END])
         builder.add_edge("wait", "execute")

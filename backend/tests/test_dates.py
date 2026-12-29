@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 
+from app import dates
 from app.dates import resolve
 
 TODAY = date(2026, 12, 28)  # a Monday
@@ -54,3 +55,18 @@ def test_phrases_become_dates(phrase, expected):
 )
 def test_it_does_not_guess(phrase):
     assert resolve(phrase, TODAY) is None
+
+
+@pytest.mark.parametrize("phrase", ["two days later", "1 week after", "3 days after that", "a month later"])
+def test_later_is_counted_from_the_task_never_from_today(phrase):
+    today, due = date(2026, 12, 28), date(2027, 1, 4)
+    assert dates.resolve(phrase, today) is None
+    assert dates.resolve_follow_up(phrase, today, None) is None
+    assert dates.resolve_follow_up(phrase, today, due) > due
+
+
+def test_a_follow_up_phrase_counted_from_today_is_unchanged():
+    today = date(2026, 12, 28)
+    assert dates.resolve_follow_up("in 2 days", today, date(2027, 1, 4)) == date(2026, 12, 30)
+    assert dates.resolve_follow_up("next week", today, None) == date(2027, 1, 4)
+    assert dates.resolve_follow_up("two days later", today, date(2027, 1, 4)) == date(2027, 1, 6)

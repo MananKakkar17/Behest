@@ -12,7 +12,7 @@ from app import audit
 from app.api.auth import me_payload
 from app.api.deps import Auth, current_auth, require, start_session
 from app.db import get_db
-from app.models import Invite, Team, User, UserSession, Workspace
+from app.models import AgentToken, Invite, Team, User, UserSession, Workspace
 from app.permissions import Permission, Role
 from app.schemas import (
     InviteAcceptIn,
@@ -102,6 +102,7 @@ def update_member(
             setattr(member, key, value)
         # Their old sessions carry the old access, so end them.
         db.execute(delete(UserSession).where(UserSession.user_id == member.id))
+        db.execute(delete(AgentToken).where(AgentToken.user_id == member.id))
         audit.record(
             db,
             workspace_id,

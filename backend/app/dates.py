@@ -10,6 +10,9 @@ MONTHS |= {name.lower(): n for n, name in enumerate(calendar.month_abbr) if name
 MONTHS["sept"] = 9
 NUMBERS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
 NUMBERS |= {"a": 1, "an": 1}
+COUNT = r"(\d{1,3}|[a-z]+) (day|week|month)s?"
+# "two days later" counts from something else, not from today.
+AFTERWARDS = rf"{COUNT} (?:later|after|afterwards|after that|after it|after the task)"
 
 
 def _add_months(day: date, months: int) -> date:
@@ -33,6 +36,20 @@ def _named(day: int, month: int, year: int | None, today: date) -> date | None:
     return found
 
 
+def _shift(start: date, count_word: str, unit: str) -> date | None:
+    count = int(count_word) if count_word.isdigit() else NUMBERS.get(count_word)
+    if count is None:
+        return None
+    if unit == "month":
+        return _add_months(start, count)
+    return start + timedelta(count * (7 if unit == "week" else 1))
+
+
+def _clean(phrase: str) -> str:
+    text = " ".join(phrase.lower().replace(",", " ").replace(".", " ").split())
+    return re.sub(r"^(?:by|on|due|before|the) ", "", text)
+
+
 def _parse(text: str, today: date) -> date | None:
     monday = today - timedelta(today.weekday())
     fixed = {
@@ -49,13 +66,8 @@ def _parse(text: str, today: date) -> date | None:
     }
     if text in fixed:
         return fixed[text]
-    if m := re.fullmatch(r"(?:in )?(\d{1,3}|[a-z]+) (day|week|month)s?(?: from now| later)?", text):
-        count = int(m[1]) if m[1].isdigit() else NUMBERS.get(m[1])
-        if count is None:
-            return None
-        if m[2] == "month":
-            return _add_months(today, count)
-        return today + timedelta(count * (7 if m[2] == "week" else 1))
+    if m := re.fullmatch(rf"(?:in )?{COUNT}(?: from now)?", text):
+        return _shift(today, m[1], m[2])
     if m := re.fullmatch(r"(next |this |coming )?([a-z]+day)", text):
         if m[2] not in WEEKDAYS:
             return None
@@ -78,10 +90,18 @@ def _parse(text: str, today: date) -> date | None:
 
 def resolve(phrase: str, today: date) -> date | None:
     """The date meant, or None if this function is not sure. A wrong date is worse than none."""
-    text = " ".join(phrase.lower().replace(",", " ").replace(".", " ").split())
-    text = re.sub(r"^(?:by|on|due|before|the) ", "", text)
     try:
-        found = _parse(text, today)
+        found = _parse(_clean(phrase), today)
     except ValueError, OverflowError:
         return None
     return found if found and found >= today else None
+
+
+def resolve_follow_up(phrase: str, today: date, task_due: date | None) -> date | None:
+    """Like resolve, but "two days later" counts from the task's date, if it has one."""
+    if m := re.fullmatch(AFTERWARDS, _clean(phrase)):
+        try:
+            return _shift(task_due, m[1], m[2]) if task_due else None
+        except ValueError, OverflowError:
+            return None
+    return resolve(phrase, today)

@@ -9,11 +9,13 @@ export function Home({ me }: { me: Me }) {
   return (
     <>
       <PageTitle title={`Hello, ${me.name}`}>
-        {creator ? "Type what you need. Check the cards. Approve." : "Your work shows up here."}
+        {creator && "Type what you need. Check the cards. Approve."}
+        {me.role === "member" && "Your work shows up here."}
+        {me.role === "finance" && "Bills and payments that need you."}
       </PageTitle>
       <div className="grid grid-cols-1 gap-4">
         {creator && <Commands me={me} />}
-        <TaskList />
+        <TaskList me={me} />
         <p>
           <Link to="/team" className="text-accent-text underline underline-offset-4">
             {me.role === "founder" ? "Invite your team and set their roles" : "See your team"}

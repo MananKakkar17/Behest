@@ -5,7 +5,8 @@
 Behest is a voice-first operations agent for small businesses: say what you need, approve it, and
 it creates tasks, follow-ups and updates, with role-based access.
 
-> **In development.** Typed commands work. Voice and integrations are not built yet.
+> **In development.** Typed commands, tasks and bring-your-own connections work. Voice and
+> outside apps (Notion, Slack, Calendar) are not built yet.
 
 ## Progress
 
@@ -13,7 +14,7 @@ it creates tasks, follow-ups and updates, with role-based access.
 |---|---|---|
 | 0 | Accounts, workspaces, roles, invitations, audit log, security baseline | Built |
 | 1 | Typed command, approval card, task | Built |
-| 2 | Tasks, team views | Next |
+| 2 | Tasks, team views, own key, own assistant (MCP) | Built |
 | 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | |
 | 4 | Voice | |
 | 5 | Hardening | |
@@ -21,6 +22,11 @@ it creates tasks, follow-ups and updates, with role-based access.
 
 ## What works today
 
+- Tasks with status, priority, dates, assignee and amount. Each role sees only its own slice, and
+  finance is sent only the payment fields.
+- A business can add its own Groq key (encrypted, never shown again).
+- A person can connect their own assistant over [MCP](https://modelcontextprotocol.io). It can read
+  their tasks and propose new ones. It cannot approve, change or delete anything.
 - Type a command and get editable approval cards for tasks and follow-ups. Nothing is saved until
   you approve it.
 - Create a workspace for a business and sign in.
@@ -41,7 +47,8 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1
 ```
 
 Commands need a free [Groq](https://console.groq.com) key: copy `backend/.env.example` to
-`backend/.env` and fill in `GROQ_API_KEY`.
+`backend/.env` and fill in `GROQ_API_KEY`. To let businesses add their own keys, fill in
+`SECRETS_KEY` too (the example file shows how to make one).
 
 API (keep this terminal open):
 
