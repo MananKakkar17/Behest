@@ -112,7 +112,25 @@ export type TaskItem = {
   for_finance?: boolean;
   notes?: string;
   followups?: string[];
+  deliveries?: Delivery[];
 };
+export type Delivery = {
+  id: string;
+  target: string;
+  state: "pending" | "sending" | "done" | "failed" | "unknown";
+  error: string;
+  url: string;
+};
+export type Place = { id: string; name: string };
+export type Provider = { connected: boolean; account: string; hint: string; teams: Record<string, Place> };
+export type Integrations = {
+  ready: boolean;
+  redirect_uri: string;
+  notion: Provider | null;
+  slack: Provider | null;
+  google: Provider | null;
+};
+export type Destinations = { teams: Record<string, string[]>; calendar: boolean };
 export type Connections = {
   builtin_ready: boolean;
   own_keys_ready: boolean;

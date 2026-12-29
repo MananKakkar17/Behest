@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     LargeBinary,
     Numeric,
     String,
@@ -209,3 +210,57 @@ class AgentToken(Base):
     created_at: Mapped[datetime] = _now()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Integration(Base):
+    """A service a business connected. Its secrets are encrypted."""
+
+    __tablename__ = "integrations"
+    __table_args__ = (
+        CheckConstraint("provider IN ('notion', 'slack', 'google')", name="integrations_provider"),
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(10), primary_key=True)
+    sealed: Mapped[bytes] = mapped_column(LargeBinary)
+    hint: Mapped[str] = mapped_column(String(4), default="", server_default="")
+    account: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    connected: Mapped[bool] = mapped_column(default=True)  # Google: false until signed in
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)  # which database or channel per team
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = _now()
+
+
+class OAuthState(Base):
+    """One sign-in attempt. Used once, by the same person, within minutes."""
+
+    __tablename__ = "oauth_states"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    sealed: Mapped[bytes] = mapped_column(LargeBinary)  # the PKCE verifier
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Delivery(Base):
+    """One thing to send to another service. Saved together with the work it copies."""
+
+    __tablename__ = "outbox"
+    __table_args__ = (
+        CheckConstraint("state IN ('pending', 'sending', 'done', 'failed', 'unknown')", name="outbox_state"),
+        Index("ix_outbox_due", "state", "next_try"),
+    )
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    ref_id: Mapped[uuid.UUID]
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id"), index=True)
+    key: Mapped[str] = mapped_column(String(80), unique=True)  # one per thing sent, ever
+    state: Mapped[str] = mapped_column(String(10), default="pending")
+    attempts: Mapped[int] = mapped_column(default=0)
+    next_try: Mapped[datetime] = _now()
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    external_id: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    url: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    extra: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    created_at: Mapped[datetime] = _now()

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { Integrations } from "../components/Integrations";
 import { Button, Card, Field, Notice, PageTitle } from "../components/ui";
 import { type AgentToken, api, ApiError, type Connections as State, type Me } from "../lib/api";
 
@@ -7,8 +8,11 @@ export function Connections({ me }: { me: Me }) {
   const founder = me.permissions.includes("manage_connections");
   return (
     <>
-      <PageTitle title="Connections">Bring your own key and your own assistant.</PageTitle>
+      <PageTitle title="Connections">
+        {founder ? "Your own key, your other tools and your own assistant." : "Connect your own assistant."}
+      </PageTitle>
       <div className="grid grid-cols-1 gap-4">
+        {founder && <Integrations />}
         {founder && <GroqKey />}
         <Assistants founder={founder} />
       </div>

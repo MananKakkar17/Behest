@@ -32,6 +32,13 @@ export function TaskList({ me }: { me: Me }) {
     queryKey: ["tasks", query],
     queryFn: () => api<TaskItem[]>(`/tasks?${query}`),
     placeholderData: (previous) => previous,
+    // While something is on its way, look again shortly. A send that is waiting to retry is left alone.
+    refetchInterval: (query) =>
+      query.state.data?.some((task) =>
+        task.deliveries?.some((d) => (d.state === "pending" || d.state === "sending") && !d.error),
+      )
+        ? 2000
+        : false,
   });
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => api<Team[]>("/teams"), enabled: !finance });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api<Member[]>("/members"), enabled: !finance });
@@ -77,6 +84,48 @@ export function TaskList({ me }: { me: Me }) {
 function Dates({ task }: { task: TaskItem }) {
   if (!task.overdue) return null;
   return <p className="text-sm font-semibold text-accent-text">Overdue</p>;
+}
+
+const SENT = {
+  pending: "waiting to send",
+  sending: "sending",
+  done: "sent",
+  failed: "not sent",
+  unknown: "may not have arrived",
+};
+
+/** Where copies of a task went, said in words, with a way to send again. */
+function Sent({ task, canRetry }: { task: TaskItem; canRetry: boolean }) {
+  const client = useQueryClient();
+  const retry = useMutation({
+    mutationFn: (id: string) => api(`/deliveries/${id}/retry`, "POST"),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["tasks"] }),
+  });
+  if (!task.deliveries?.length) return null;
+  return (
+    <>
+      <Notice>{retry.error?.message}</Notice>
+      <ul className="text-sm">
+        {task.deliveries.map((d) => (
+          <li key={d.id} className="flex flex-wrap items-center gap-x-3 wrap-anywhere">
+            <span className={d.state === "failed" || d.state === "unknown" ? "text-accent-text" : "text-quiet"}>
+              {d.target}: {SENT[d.state]}. {d.error}
+            </span>
+            {d.url && (
+              <a href={d.url} target="_blank" rel="noreferrer" className="text-accent-text underline underline-offset-4">
+                Open {d.target}
+              </a>
+            )}
+            {canRetry && (d.state === "failed" || d.state === "unknown") && (
+              <Button tone="quiet" aria-label={`Send again to ${d.target}`} onClick={() => retry.mutate(d.id)}>
+                Send again
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 function Payment({ task }: { task: TaskItem }) {
@@ -130,6 +179,7 @@ function Row({ task, teams, members, me }: { task: TaskItem; teams: Team[]; memb
         <p className="text-sm text-quiet wrap-anywhere">{facts.filter(Boolean).join(" · ")}</p>
         <Dates task={task} />
       </div>
+      <Sent task={task} canRetry={me.role === "founder" || me.role === "team_lead"} />
       <Notice>{!editing && save.error?.message}</Notice>
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-40">

@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -8,10 +9,11 @@ from sqlalchemy import text
 from starlette.routing import Route
 
 from app import mcp_server
-from app.api import activity, auth, commands, connections, tasks, team
+from app.api import activity, auth, commands, connections, integrations, tasks, team
 from app.config import Settings, get_settings
 from app.db import make_session_factory
 from app.llm import GroqModel
+from app.outbox import Worker
 from app.pipeline import Pipeline
 from app.security.client import client_ip
 from app.security.middleware import SecurityMiddleware
@@ -23,9 +25,21 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if app.state.settings.run_worker:
+        app.state.worker.start()
     async with app.state.mcp_sessions.run():
         yield
+    app.state.worker.stop()
+    app.state.http.close()
     app.state.pipeline.close()
+
+
+def hide_query(record: logging.LogRecord) -> bool:
+    """Keeps what follows "?" out of the access log: Google sends a one-time code that way."""
+    if isinstance(record.args, tuple) and len(record.args) == 5:
+        client, method, path, version, status = record.args
+        record.args = (client, method, str(path).partition("?")[0], version, status)
+    return True
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -38,12 +52,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    logging.getLogger("uvicorn.access").addFilter(hide_query)
     app.state.settings = settings
     app.state.sessions = make_session_factory(settings.database_url)
     app.state.limiter = RateLimiter()
     app.state.model = GroqModel(settings)
     app.state.pipeline = Pipeline(settings.database_url)
     app.state.vault = Vault(settings.secrets_key.get_secret_value())
+    app.state.http = httpx.Client()  # for the connected services; does not follow redirects
+    app.state.worker = Worker(app)
 
     @app.middleware("http")
     async def overall_limit(request: Request, call_next):
@@ -78,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(commands.router)
     app.include_router(tasks.router)
     app.include_router(connections.router)
+    app.include_router(integrations.router)
     agent_endpoint, app.state.mcp_sessions = mcp_server.build(app)
     app.router.routes.append(Route(mcp_server.PATH, agent_endpoint, methods=["POST"]))
     return app

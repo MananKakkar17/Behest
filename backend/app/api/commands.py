@@ -194,6 +194,7 @@ def _decide(action_id: uuid.UUID, card: dict | None, request: Request, auth: Aut
         pipeline.graph.update_state(config, {"decision": None, "pending": True}, as_node="execute")
         pipeline.graph.invoke(None, config, context=context, durability="sync")
     pipeline.graph.invoke(Resume(resume=decision), config, context=context, durability="sync")
+    request.app.state.worker.wake()  # there may be something to send now
     db.expire_all()  # the graph saved through its own sessions
     return _view(db, command)
 

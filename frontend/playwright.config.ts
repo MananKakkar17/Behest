@@ -29,6 +29,13 @@ export default defineConfig({
         APP_ORIGIN: "http://localhost:4173",
         COOKIE_SECURE: "true",
         TRUSTED_PROXY_HOPS: "1",
+        // Stand-ins for Notion, Slack and Google, served by the same small fake server.
+        NOTION_BASE_URL: "http://127.0.0.1:4199/notion",
+        SLACK_BASE_URL: "http://127.0.0.1:4199/slack",
+        GOOGLE_AUTH_URL: "http://127.0.0.1:4199/google/auth",
+        GOOGLE_TOKEN_URL: "http://127.0.0.1:4199/google/token",
+        GOOGLE_REVOKE_URL: "http://127.0.0.1:4199/google/revoke",
+        GOOGLE_API_URL: "http://127.0.0.1:4199/google/calendar",
         GROQ_BASE_URL: "http://127.0.0.1:4199/openai/v1",
         GROQ_API_KEY: "browser-test-key",
         SECRETS_KEY: Buffer.from("browser-test-key-browser-test-12").toString("base64url") + "=",

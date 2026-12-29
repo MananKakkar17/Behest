@@ -5,8 +5,8 @@
 Behest is a voice-first operations agent for small businesses: say what you need, approve it, and
 it creates tasks, follow-ups and updates, with role-based access.
 
-> **In development.** Typed commands, tasks and bring-your-own connections work. Voice and
-> outside apps (Notion, Slack, Calendar) are not built yet.
+> **In development.** Typed commands, tasks and connections work. Voice is not built yet. The
+> Notion, Slack and Google Calendar connections are tested against stand-ins, not yet live accounts.
 
 ## Progress
 
@@ -15,13 +15,15 @@ it creates tasks, follow-ups and updates, with role-based access.
 | 0 | Accounts, workspaces, roles, invitations, audit log, security baseline | Built |
 | 1 | Typed command, approval card, task | Built |
 | 2 | Tasks, team views, own key, own assistant (MCP) | Built |
-| 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | |
+| 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | Built |
 | 4 | Voice | |
 | 5 | Hardening | |
 | 6 | Evaluation, deployment, demo | |
 
 ## What works today
 
+- Approved tasks can be copied to the team's Notion database and Slack channel, and follow-ups to
+  Google Calendar. Each send shows as sent, waiting or not sent, with a way to send again.
 - Tasks with status, priority, dates, assignee and amount. Each role sees only its own slice, and
   finance is sent only the payment fields.
 - A business can add its own Groq key (encrypted, never shown again).
@@ -83,10 +85,18 @@ A LangGraph graph: `extract -> resolve -> wait for approval -> execute`.
 - The graph pauses until you decide, and its state is kept in PostgreSQL, so a restart loses nothing.
 - Your command and team names go to Groq. Use made-up data.
 
+## How work reaches other tools
+
+The task and the instruction to send it are saved in one database transaction. A background worker
+delivers it and retries. Notion is searched before creating, and Calendar events have fixed IDs, so
+retries make no duplicates. A Slack message that may have arrived is never repeated without asking.
+
 ## Security
 
 - Passwords hashed with Argon2id; sessions in HttpOnly, Secure cookies; only token hashes stored.
 - CSRF token and Origin check on every change; strict input shapes; 64 KB request limit.
+- Each business's tokens are encrypted, visible only as their last four characters, and founder-only.
+  Google sign-in uses a single-use state and PKCE.
 - Rate limits, a temporary lock after wrong passwords, and Cloudflare Turnstile against bots.
 - The application's database role cannot change tables or rewrite the activity record.
 - CI runs the tests, Bandit, Semgrep, gitleaks, pip-audit and npm audit, and checks that the

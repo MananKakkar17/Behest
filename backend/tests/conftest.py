@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, text
 from app.config import Settings
 from app.main import create_app
 from tests.fake_model import FakeModel
+from tests.fake_services import FakeServices
 
 OWNER_URL = os.environ.get("TEST_OWNER_URL", "postgresql+psycopg://postgres@127.0.0.1:54329/behest_test")
 APP_URL = os.environ.get(
@@ -49,14 +50,21 @@ def clean_database(owner):
             text(
                 "TRUNCATE workspaces, teams, users, sessions, invites, login_attempts, audit_log, "
                 "commands, proposed_actions, tasks, followups, "
-                "checkpoints, checkpoint_blobs, checkpoint_writes, workspace_keys, agent_tokens CASCADE"
+                "checkpoints, checkpoint_blobs, checkpoint_writes, workspace_keys, agent_tokens, "
+                "integrations, oauth_states, outbox CASCADE"
             )
         )
         c.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))
 
 
 def make_settings(**overrides) -> Settings:
-    values = {"env": "test", "database_url": APP_URL, "app_origin": ORIGIN, "secrets_key": SECRETS_KEY}
+    values = {
+        "env": "test",
+        "database_url": APP_URL,
+        "app_origin": ORIGIN,
+        "secrets_key": SECRETS_KEY,
+        "run_worker": False,
+    }
     return Settings(_env_file=None, **{**values, **overrides})
 
 
@@ -67,6 +75,8 @@ def make_app():
     def build(**overrides):
         app = create_app(make_settings(**overrides))
         app.state.model = FakeModel()
+        app.state.services = FakeServices()  # nothing in a test reaches a real service
+        app.state.http = app.state.services.client()
         apps.append(app)
         return app
 

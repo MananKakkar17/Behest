@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type CommandResult, type Member, type Team } from "../lib/api";
+import { api, type CommandResult, type Destinations, type Member, type Team } from "../lib/api";
 import type { Me } from "../lib/api";
 import { ActionCard } from "./ActionCard";
 import { Button, Card, Field, Notice } from "./ui";
@@ -34,6 +34,11 @@ export function Commands({ me }: { me: Me }) {
   }, [refetch]);
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => api<Team[]>("/teams") });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api<Member[]>("/members") });
+
+  const destinations = useQuery({
+    queryKey: ["destinations"],
+    queryFn: () => api<Destinations>("/destinations"),
+  });
 
   const send = useMutation({
     mutationFn: (text: string) => api<CommandResult>("/commands", "POST", { text }),
@@ -99,6 +104,7 @@ export function Commands({ me }: { me: Me }) {
                 parent={command.actions.find((a) => a.id === action.depends_on)}
                 teams={myTeams}
                 members={people}
+                destinations={destinations.data}
                 onDecided={onDecided}
               />
             ))}

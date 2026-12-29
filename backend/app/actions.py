@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import outbox
 from app.models import FollowUp, ProposedAction, Task, Team, User
 from app.permissions import Permission, Role
 
@@ -84,21 +85,32 @@ def check_followup(db: Session, user: User, card: FollowUpCard, today: date, act
 
 
 def run_task(db: Session, user: User, card: TaskCard, action: ProposedAction) -> str:
-    db.add(Task(workspace_id=user.workspace_id, created_by=user.id, action_id=action.id, **card.model_dump()))
+    task = Task(
+        id=uuid.uuid4(),
+        workspace_id=user.workspace_id,
+        created_by=user.id,
+        action_id=action.id,
+        **card.model_dump(),
+    )
+    db.add(task)
+    db.flush()
+    outbox.for_new_task(db, task)  # saved in the same transaction as the task
     return card.title
 
 
 def run_followup(db: Session, user: User, card: FollowUpCard, action: ProposedAction) -> str:
     task = db.scalars(select(Task).where(Task.action_id == action.depends_on)).one()
-    db.add(
-        FollowUp(
-            workspace_id=user.workspace_id,
-            task_id=task.id,
-            due_date=card.due_date,
-            created_by=user.id,
-            action_id=action.id,
-        )
+    followup = FollowUp(
+        id=uuid.uuid4(),
+        workspace_id=user.workspace_id,
+        task_id=task.id,
+        due_date=card.due_date,
+        created_by=user.id,
+        action_id=action.id,
     )
+    db.add(followup)
+    db.flush()
+    outbox.for_followup(db, followup)
     return task.title
 
 

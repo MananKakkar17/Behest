@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type Action, api, ApiError, type CommandResult, type Member, type Team } from "../lib/api";
+import { type Action, api, ApiError, type CommandResult, type Destinations, type Member, type Team } from "../lib/api";
 import { Button, Field, Notice, Select } from "./ui";
 
 const HEADINGS = { create_task: "New task", create_followup: "Follow-up" };
@@ -12,6 +12,7 @@ export function ActionCard({
   parent,
   teams,
   members,
+  destinations,
   onDecided,
 }: {
   action: Action;
@@ -19,6 +20,7 @@ export function ActionCard({
   parent?: Action;
   teams: Team[];
   members: Member[];
+  destinations?: Destinations;
   onDecided: (result: CommandResult) => void;
 }) {
   const [card, setCard] = useState(action.payload);
@@ -37,6 +39,8 @@ export function ActionCard({
   const blocked = parent !== undefined && parent.state !== "approved";
   const heading = `${HEADINGS[action.type]} ${number}`;
   const set = (change: Partial<Action["payload"]>) => setCard((c) => ({ ...c, ...change }));
+  // Approving can reach other people, so the card says where it will go before it is pressed.
+  const places = (task && destinations?.teams[card.team_id ?? ""]) || [];
 
   if (action.state !== "pending") {
     return (
@@ -107,6 +111,8 @@ export function ActionCard({
             onChange={(e) => set({ due_date: e.target.value || null })}
           />
         )}
+        {places.length > 0 && <p className="wrap-anywhere">Approving also sends this to {places.join(" and ")}.</p>}
+        {!task && destinations?.calendar && <p>Approving also adds it to the business's Google Calendar.</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" busy={decide.isPending && decide.variables} disabled={blocked || decide.isPending}>
             Approve

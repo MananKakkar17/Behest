@@ -1,20 +1,21 @@
 """Task lists and edits. Who sees a task, and which fields they may change, is decided here."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import Select, case, false, or_, select
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, outbox
 from app.actions import FURTHEST
 from app.api.deps import Auth, current_auth
 from app.db import get_db
-from app.models import FollowUp, Task, Team, User, Workspace
+from app.models import Delivery, FollowUp, Task, Team, User, Workspace
+from app.outbox import TARGETS
 from app.permissions import Role
 from app.pipeline import today_in
 from app.schemas import Input
@@ -42,6 +43,16 @@ EDITABLE: dict[str, frozenset[str]] = {
 }
 
 
+class DeliveryOut(BaseModel):
+    """Where a copy of the task went, or why it has not yet."""
+
+    id: uuid.UUID
+    target: str
+    state: str
+    error: str
+    url: str
+
+
 class TaskOut(BaseModel):
     id: uuid.UUID
     title: str
@@ -59,6 +70,7 @@ class TaskOut(BaseModel):
     payment_status: str
     notes: str
     followups: list[date]
+    deliveries: list[DeliveryOut]
     editable: list[str]
 
 
@@ -180,6 +192,17 @@ def views(db: Session, user: User, tasks: list[Task], today: date) -> list[TaskO
     )
     for task_id, due in rows:
         followups.setdefault(task_id, []).append(due)
+    deliveries: dict[uuid.UUID, list[DeliveryOut]] = {}
+    sent = db.scalars(
+        select(Delivery)
+        .where(Delivery.task_id.in_([t.id for t in tasks]), Delivery.workspace_id == user.workspace_id)
+        .order_by(Delivery.created_at, Delivery.kind)
+    )
+    for row in sent:
+        if row.kind == "notion.update" and row.state == "done":
+            continue  # the page itself is already listed
+        out = DeliveryOut(id=row.id, target=TARGETS[row.kind], state=row.state, error=row.error, url=row.url)
+        deliveries.setdefault(row.task_id, []).append(out)
     return [
         TaskOut(
             id=t.id,
@@ -198,6 +221,7 @@ def views(db: Session, user: User, tasks: list[Task], today: date) -> list[TaskO
             payment_status=t.payment_status,
             notes=t.notes,
             followups=followups.get(t.id, []),
+            deliveries=deliveries.get(t.id, []),
             editable=editable,
         )
         for t in tasks
@@ -230,7 +254,11 @@ def list_tasks(
 
 @router.patch("/tasks/{task_id}")
 def edit_task(
-    task_id: uuid.UUID, body: TaskPatch, auth: Auth = Depends(current_auth), db: Session = Depends(get_db)
+    task_id: uuid.UUID,
+    body: TaskPatch,
+    request: Request,
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
 ):
     user = auth.user
     task = db.scalar(visible(user).where(Task.id == task_id).with_for_update())
@@ -272,8 +300,40 @@ def edit_task(
     if changed:
         # Names of the fields only: notes and amounts do not belong in the activity record.
         audit.record(db, user.workspace_id, user.id, "task.updated", task.title, fields=sorted(changed))
+        outbox.for_task_change(db, task, set(changed))
     db.commit()
+    request.app.state.worker.wake()
     seen = db.scalar(visible(user).where(Task.id == task_id))
     if seen is None:  # finance just unflagged it, or it moved out of their view
         raise HTTPException(404, "That task was not found")
     return views(db, user, [seen], today)[0]
+
+
+@router.post("/deliveries/{delivery_id}/retry", status_code=204)
+def retry_delivery(
+    delivery_id: uuid.UUID,
+    request: Request,
+    auth: Auth = Depends(current_auth),
+    db: Session = Depends(get_db),
+):
+    """Sends again, after a failure or when nobody knows whether it arrived."""
+    user = auth.user
+    if user.role not in (Role.FOUNDER, Role.TEAM_LEAD):
+        raise HTTPException(403, "You do not have access to this")
+    request.app.state.limiter.check(f"retry:{user.id}", 10, 60)
+    row = db.scalar(
+        select(Delivery)
+        .where(Delivery.id == delivery_id, Delivery.workspace_id == user.workspace_id)
+        .with_for_update()
+    )
+    # A delivery is only reachable through a task this person can see.
+    if row is None or db.scalar(visible(user).where(Task.id == row.task_id)) is None:
+        raise HTTPException(404, "That was not found")
+    if row.state not in ("failed", "unknown"):
+        raise HTTPException(409, "That is not waiting to be sent again")
+    row.state, row.attempts, row.error, row.next_try = "pending", 0, "", datetime.now(UTC)
+    target = TARGETS[row.kind]
+    audit.record(db, user.workspace_id, user.id, "delivery.retried", target)
+    db.commit()
+    request.app.state.worker.wake()
+    return Response(status_code=204)

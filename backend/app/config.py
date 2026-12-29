@@ -26,6 +26,15 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "openai/gpt-oss-120b"
     groq_fallback_model: str = "openai/gpt-oss-20b"
+    # The services a business can connect. Fixed here, never taken from a user; tests point them
+    # at stand-ins.
+    notion_base_url: str = "https://api.notion.com"
+    slack_base_url: str = "https://slack.com/api"
+    google_auth_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    google_token_url: str = "https://oauth2.googleapis.com/token"  # noqa: S105  # nosec B105 - an address
+    google_revoke_url: str = "https://oauth2.googleapis.com/revoke"
+    google_api_url: str = "https://www.googleapis.com/calendar/v3"
+    run_worker: bool = True  # sends queued work; tests run it by hand
     # Encrypts the keys businesses give us: 32 random bytes, base64. Required in production.
     secrets_key: SecretStr = SecretStr("")
     # The free tier allows about 100 requests a day for each of the two models.
@@ -58,8 +67,17 @@ class Settings(BaseSettings):
             problems.append("APP_ORIGIN must use https")
         if not self.cookie_secure:
             problems.append("COOKIE_SECURE must be true")
-        if not self.groq_base_url.startswith("https://"):
-            problems.append("GROQ_BASE_URL must use https")
+        for name in (
+            "groq_base_url",
+            "notion_base_url",
+            "slack_base_url",
+            "google_auth_url",
+            "google_token_url",
+            "google_revoke_url",
+            "google_api_url",
+        ):
+            if not getattr(self, name).startswith("https://"):
+                problems.append(f"{name.upper()} must use https")
         if not self.secrets_key.get_secret_value():
             problems.append("SECRETS_KEY is required")
         if not (self.turnstile_site_key and self.turnstile_secret_key):
