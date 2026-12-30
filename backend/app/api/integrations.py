@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, SecretStr, StringConstraints
 from sqlalchemy import delete, select, update
@@ -127,6 +127,19 @@ def _load(request: Request, db: Session, workspace_id: uuid.UUID, provider: str)
         return row, json.loads(request.app.state.vault.open(workspace_id, row.sealed))
     except Exception:
         raise HTTPException(409, "The saved connection cannot be opened. Connect it again.") from None
+
+
+def withdraw(app: FastAPI, row: Integration) -> None:
+    """Ends the access at Slack or Google too. Removing our copy must work even if this does not."""
+    state = app.state
+    try:
+        credentials = json.loads(state.vault.open(row.workspace_id, row.sealed))
+        if row.provider == "slack":
+            Slack(state.http, state.settings.slack_base_url, credentials["token"]).revoke()
+        elif row.provider == "google" and credentials.get("refresh_token"):
+            google.revoke(state.http, state.settings, credentials["refresh_token"])
+    except Exception:
+        log.warning("revoke_failed provider=%s workspace=%s", row.provider, row.workspace_id)
 
 
 def _client(request: Request, provider: str, token: str):
@@ -366,14 +379,7 @@ def disconnect(
     row = db.get(Integration, (workspace_id, provider))
     if row is None:
         return _overview(request, db, workspace_id)
-    try:  # Withdraw the access at the service too. Removing our copy must work even if this does not.
-        credentials = json.loads(request.app.state.vault.open(workspace_id, row.sealed))
-        if provider == "slack":
-            _client(request, provider, credentials["token"]).revoke()
-        elif provider == "google" and credentials.get("refresh_token"):
-            google.revoke(request.app.state.http, request.app.state.settings, credentials["refresh_token"])
-    except Exception:
-        log.warning("revoke_failed provider=%s workspace=%s", provider, workspace_id)
+    withdraw(request.app, row)
     db.delete(row)
     kinds = [kind for kind, name in outbox.PROVIDERS.items() if name == provider]
     db.execute(

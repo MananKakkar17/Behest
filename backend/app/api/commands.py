@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.actions import REGISTRY, allowed_teams
 from app.api.deps import Auth, require
 from app.db import get_db
+from app.erase import erased_use
 from app.llm import Extraction, KeyUnreadable, ModelError, NotConfigured
 from app.models import Command, ProposedAction, User, Workspace, WorkspaceKey
 from app.permissions import Permission, permissions_for
@@ -65,13 +66,14 @@ def _check_quota(app: FastAPI, db: Session, user: User, uses_server_key: bool) -
     since = datetime.now(UTC) - timedelta(days=1)
     recent = select(func.count()).select_from(Command).where(Command.created_at > since)
     limits = [
-        (Command.user_id == user.id, settings.commands_per_user_per_day),
-        (Command.workspace_id == user.workspace_id, settings.commands_per_workspace_per_day),
+        (Command.user_id == user.id, settings.commands_per_user_per_day, 0),
+        (Command.workspace_id == user.workspace_id, settings.commands_per_workspace_per_day, 0),
     ]
     if uses_server_key:  # one free quota, shared by everyone who has no key of their own
-        limits.append((Command.uses_server_key, settings.commands_in_total_per_day))
-    for where, limit in limits:
-        if db.scalar(recent.where(where)) >= limit:
+        gone = erased_use(db, "command", since)
+        limits.append((Command.uses_server_key, settings.commands_in_total_per_day, gone))
+    for where, limit, already in limits:
+        if db.scalar(recent.where(where)) + already >= limit:
             raise HTTPException(429, "Today's command limit is used up. Try again tomorrow.")
 
 

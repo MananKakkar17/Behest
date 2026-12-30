@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import make_session_factory
-from app.models import Integration, WorkspaceKey
+from app.models import Integration, User, WorkspaceKey
 from app.security.vault import Vault
 
 
@@ -16,8 +16,9 @@ def reseal(sessions, vault: Vault) -> int:
     """All or nothing: one value that will not open stops the run and changes none."""
     with sessions() as db:
         count = 0
-        for model, column in ((WorkspaceKey, "encrypted"), (Integration, "sealed")):
-            for row in db.scalars(select(model).with_for_update()):
+        for model, column in ((WorkspaceKey, "encrypted"), (Integration, "sealed"), (User, "totp_sealed")):
+            holds_one = getattr(model, column).is_not(None)
+            for row in db.scalars(select(model).where(holds_one).with_for_update()):
                 secret = vault.open(row.workspace_id, getattr(row, column))
                 setattr(row, column, vault.seal(row.workspace_id, secret))
                 count += 1

@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, two_step
 from app.api.deps import Auth, current_auth, end_session, start_session
 from app.db import get_db
 from app.models import AgentToken, LoginAttempt, Team, User, UserSession, Workspace
@@ -41,6 +41,8 @@ def me_payload(db: Session, user: User, session: UserSession) -> MeOut:
         timezone=workspace.timezone,
         permissions=sorted(permissions_for(user.role)),
         csrf_token=session.csrf_token,
+        two_step=user.totp_enabled,
+        backup_codes_left=len(user.backup_codes),
     )
 
 
@@ -124,6 +126,17 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         db.commit()
         log.warning("login_failed email=%s", _email_tag(body.email))
         raise wrong
+
+    if user.totp_enabled:
+        # Asked for only after the password was right, so this tells a stranger nothing.
+        if not body.code:
+            raise HTTPException(401, [{"field": "code", "message": "Enter your two-step code"}])
+        if not two_step.accept(db, request.app.state.vault, user, body.code):
+            db.add(LoginAttempt(email=body.email, ip=ip))  # wrong codes count towards the lock
+            audit.record(db, user.workspace_id, user.id, "login.failed")
+            db.commit()
+            log.warning("login_failed_second_step email=%s", _email_tag(body.email))
+            raise HTTPException(401, [{"field": "code", "message": "That code did not work"}])
 
     db.execute(delete(LoginAttempt).where(LoginAttempt.email == body.email, LoginAttempt.ip == ip))
     db.execute(delete(LoginAttempt).where(LoginAttempt.created_at <= now - EMAIL_WINDOW))

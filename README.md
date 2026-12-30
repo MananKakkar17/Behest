@@ -17,13 +17,16 @@ it creates tasks, follow-ups and updates, with role-based access.
 | 2 | Tasks, team views, own key, own assistant (MCP) | Built |
 | 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | Built |
 | 4 | Voice | Built |
-| 5 | Hardening | |
+| 5 | Hardening: two-step login, delete your data, privacy page | Built |
 | 6 | Evaluation, demo video | |
 | 7–11 | Daily helpers, marketing and sales, commerce and finance, insight, look and landing page | |
 | 12 | Deployment and public demo | |
 
 ## What works today
 
+- Two-step login with any authenticator app, with one-time backup codes.
+- Delete your data: a founder removes the whole business, anyone else removes themselves. A privacy
+  page says what is kept and where it goes.
 - Speak a command instead of typing it. The words become the same cards, which you approve. The
   recording goes to Groq and is not kept.
 - Approved tasks can be copied to the team's Notion database and Slack channel, and follow-ups to
@@ -38,7 +41,7 @@ it creates tasks, follow-ups and updates, with role-based access.
 - Create a workspace for a business and sign in.
 - Invite people with a one-time link; roles are founder, team lead, team member and finance.
 - Each role sees only what it should. Every check happens on the server.
-- An activity record that the application cannot edit or delete.
+- An activity record that the application cannot edit. Entries go only when their data is deleted.
 
 ## Stack
 
@@ -108,7 +111,10 @@ retries make no duplicates. A Slack message that may have arrived is never repea
 - Each business's tokens are encrypted, visible only as their last four characters, and founder-only.
   Google sign-in uses a single-use state and PKCE.
 - Rate limits, a temporary lock after wrong passwords, and Cloudflare Turnstile against bots.
-- The application's database role cannot change tables or rewrite the activity record.
+- Optional two-step login (RFC 6238). The secret is encrypted, each code works once, and wrong codes
+  count towards the lock.
+- The application's database role cannot change tables or rewrite the activity record. The one
+  exception is a database function that removes entries only after their data has been deleted.
 - CI runs the tests, Bandit, Semgrep, gitleaks, pip-audit and npm audit, and checks that the
   container does not run as root.
 

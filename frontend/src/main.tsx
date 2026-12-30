@@ -13,6 +13,7 @@ import { Activity } from "./pages/Activity";
 import { AcceptInvite, Login, Signup } from "./pages/Auth";
 import { Connections } from "./pages/Connections";
 import { Home } from "./pages/Home";
+import { Privacy } from "./pages/Privacy";
 import { Team } from "./pages/Team";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });
@@ -38,12 +39,14 @@ function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/invite" element={<AcceptInvite />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     );
   }
   return (
     <Routes>
+      <Route path="/privacy" element={<Privacy />} />
       <Route element={<AppShell me={user} />}>
         <Route path="/" element={<Home me={user} />} />
         <Route path="/team" element={<Team me={user} />} />

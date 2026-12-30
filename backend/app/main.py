@@ -9,7 +9,7 @@ from sqlalchemy import text
 from starlette.routing import Route
 
 from app import mcp_server
-from app.api import activity, auth, commands, connections, integrations, tasks, team, voice
+from app.api import account, activity, auth, commands, connections, integrations, tasks, team, voice
 from app.config import Settings, get_settings
 from app.db import make_session_factory
 from app.llm import GroqModel
@@ -90,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(auth.router)
+    app.include_router(account.router)
     app.include_router(team.router)
     app.include_router(activity.router)
     app.include_router(commands.router)

@@ -23,6 +23,12 @@ function AuthLayout({ title, children }: { title: string; children: ReactNode })
         <div className="w-full max-w-sm min-w-0">
           <h1 className="mb-6 text-2xl font-semibold">{title}</h1>
           {children}
+          {/* After the form, so the keyboard reaches the form first. */}
+          <p className="mt-3">
+            <Link to="/privacy" className="text-accent-text underline underline-offset-4">
+              Privacy
+            </Link>
+          </p>
         </div>
       </main>
     </div>
@@ -72,12 +78,19 @@ const Trap = () => (
 
 export function Login() {
   const form = useAuthForm("/auth/login");
+  // The server asks for a code only after the password was right. Once asked, keep the box.
+  const [asked, setAsked] = useState(false);
+  const codeProblem = form.error?.fields.code;
+  if (codeProblem && !asked) setAsked(true);
   return (
     <AuthLayout title="Sign in">
       <form className="grid grid-cols-1 gap-3" onSubmit={(e) => form.submit(e, { captcha_token: form.captcha })}>
-        <Notice>{form.notice}</Notice>
+        <Notice>{codeProblem ? undefined : form.notice}</Notice>
         <Field label="Email" name="email" type="email" autoComplete="username" required />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+        {asked && (
+          <Field label="Two-step code" name="code" autoComplete="one-time-code" maxLength={20} required autoFocus hint="From your authenticator app, or a backup code." error={codeProblem} />
+        )}
         <Trap />
         {form.check}
         <Button type="submit" busy={form.busy}>

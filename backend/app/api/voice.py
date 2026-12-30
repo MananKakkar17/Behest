@@ -18,6 +18,7 @@ from app.actions import allowed_teams
 from app.api.deps import Auth, require
 from app.audio import BadAudio, clean_wav
 from app.db import get_db
+from app.erase import erased_use
 from app.llm import ModelError, NotConfigured
 from app.models import User, VoiceUse, WorkspaceKey
 from app.permissions import Permission
@@ -38,13 +39,14 @@ def _count_use(request: Request, db: Session, user: User, seconds: float, uses_s
     since = datetime.now(UTC) - timedelta(days=1)
     recent = select(func.count()).select_from(VoiceUse).where(VoiceUse.created_at > since)
     limits = [
-        (VoiceUse.user_id == user.id, settings.voice_per_user_per_day),
-        (VoiceUse.workspace_id == user.workspace_id, settings.voice_per_workspace_per_day),
+        (VoiceUse.user_id == user.id, settings.voice_per_user_per_day, 0),
+        (VoiceUse.workspace_id == user.workspace_id, settings.voice_per_workspace_per_day, 0),
     ]
     if uses_server_key:
-        limits.append((VoiceUse.uses_server_key, settings.voice_in_total_per_day))
-    for where, limit in limits:
-        if db.scalar(recent.where(where)) >= limit:
+        gone = erased_use(db, "voice", since)
+        limits.append((VoiceUse.uses_server_key, settings.voice_in_total_per_day, gone))
+    for where, limit, already in limits:
+        if db.scalar(recent.where(where)) + already >= limit:
             raise HTTPException(429, "Today's voice limit is used up. You can still type.")
     db.add(
         VoiceUse(

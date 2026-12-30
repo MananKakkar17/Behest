@@ -58,6 +58,7 @@ class LoginIn(Input):
     password: Secret
     captcha_token: Captcha | None = None
     website: str = Field("", max_length=200)
+    code: str | None = Field(None, max_length=20)  # the second step, for those who switched it on
 
 
 class PasswordChangeIn(Input):
@@ -114,6 +115,8 @@ class MeOut(BaseModel):
     timezone: str
     permissions: list[str]
     csrf_token: str
+    two_step: bool
+    backup_codes_left: int
 
 
 class MemberOut(BaseModel):

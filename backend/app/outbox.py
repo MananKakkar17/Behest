@@ -204,6 +204,8 @@ class Worker:
         settings, client = state.settings, state.http
         with state.sessions() as db:
             row = db.get(Delivery, job.id)
+            if row is None:
+                raise Rejected("This was deleted.")
             provider = PROVIDERS[job.kind]
             link = connection(db, row.workspace_id, provider)
             if link is None:

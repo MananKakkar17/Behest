@@ -10,6 +10,8 @@ export type Me = {
   timezone: string;
   permissions: string[];
   csrf_token: string;
+  two_step: boolean;
+  backup_codes_left: number;
 };
 export type Member = {
   id: string;

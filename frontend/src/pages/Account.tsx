@@ -1,4 +1,6 @@
 import { type FormEvent, useState } from "react";
+import { DeleteData } from "../components/DeleteData";
+import { TwoStep } from "../components/TwoStep";
 import { Button, Card, Field, Notice, PageTitle } from "../components/ui";
 import { api, ApiError, type Me, setCsrfToken } from "../lib/api";
 
@@ -30,6 +32,8 @@ export function Account({ me }: { me: Me }) {
       <PageTitle title="Account">
         <span className="wrap-anywhere">{me.email}</span>
       </PageTitle>
+      <div className="grid grid-cols-1 gap-4">
+      <TwoStep me={me} />
       <Card title="Change password">
         <form onSubmit={submit} className="grid max-w-sm grid-cols-1 gap-3">
           <Notice>{error && !Object.keys(error.fields).length && error.message}</Notice>
@@ -43,6 +47,8 @@ export function Account({ me }: { me: Me }) {
           </p>
         </form>
       </Card>
+      <DeleteData me={me} />
+      </div>
     </>
   );
 }

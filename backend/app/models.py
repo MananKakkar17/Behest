@@ -63,6 +63,11 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20))
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = _now()
+    # Two-step login. The secret is encrypted; backup codes are stored only as hashes.
+    totp_enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    totp_sealed: Mapped[bytes | None] = mapped_column(LargeBinary)
+    totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    backup_codes: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
 
 
 class UserSession(Base):
@@ -278,3 +283,15 @@ class VoiceUse(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class SpentQuota(Base):
+    """Use of the server's own Groq key by a business that has since deleted itself.
+
+    Only the kind and the time, so the shared daily limit cannot be reset by deleting and signing up.
+    """
+
+    __tablename__ = "spent_quota"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

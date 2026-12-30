@@ -12,6 +12,7 @@ from app import audit
 from app.api.auth import me_payload
 from app.api.deps import Auth, current_auth, require, start_session
 from app.db import get_db
+from app.erase import ERASED_DOMAIN
 from app.models import AgentToken, Invite, Team, User, UserSession, Workspace
 from app.permissions import Permission, Role
 from app.schemas import (
@@ -59,6 +60,7 @@ def list_teams(auth: Auth = Depends(current_auth), db: Session = Depends(get_db)
 def list_members(auth: Auth = Depends(current_auth), db: Session = Depends(get_db)):
     me = auth.user
     query = select(User).where(User.workspace_id == me.workspace_id).order_by(User.created_at).limit(500)
+    query = query.where(~User.email.endswith(ERASED_DOMAIN))
     if me.role != Role.FOUNDER:
         # Leads and members see their own team. Finance, and anyone without a team, sees only themselves.
         if me.role in NEEDS_TEAM and me.team_id:
@@ -86,7 +88,7 @@ def update_member(
 ):
     workspace_id = auth.user.workspace_id
     member = db.scalar(select(User).where(User.id == member_id, User.workspace_id == workspace_id))
-    if member is None:
+    if member is None or member.email.endswith(ERASED_DOMAIN):
         raise HTTPException(404, "Member not found")
     if member.role == Role.FOUNDER:
         raise HTTPException(403, "The founder's access cannot be changed here")
