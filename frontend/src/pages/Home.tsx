@@ -9,7 +9,7 @@ export function Home({ me }: { me: Me }) {
   return (
     <>
       <PageTitle title={`Hello, ${me.name}`}>
-        {creator && "Type what you need. Check the cards. Approve."}
+        {creator && "Say or type what you need. Check the cards. Approve."}
         {me.role === "member" && "Your work shows up here."}
         {me.role === "finance" && "Bills and payments that need you."}
       </PageTitle>

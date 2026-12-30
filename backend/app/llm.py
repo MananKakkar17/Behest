@@ -98,6 +98,18 @@ Rules:
   add a note to "unclear" and create no action for it."""
 
 
+def _spoken(reply: dict) -> str:
+    """Drops the parts the model itself marks as probably not speech, which it tends to invent."""
+    segments = reply.get("segments")
+    if segments is None:
+        return str(reply["text"])
+    return "".join(
+        str(part["text"])
+        for part in segments
+        if not (part.get("no_speech_prob", 0) > 0.6 and part.get("avg_logprob", 0) < -1)
+    )
+
+
 class GroqModel:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -117,6 +129,32 @@ class GroqModel:
         if response.status_code != 200:
             raise ModelError("unexpected reply")
         return True
+
+    def transcribe(self, wav: bytes, teams: list[str], api_key: str | None = None) -> str:
+        """Speech to text. The team names are given as a hint, so that they are spelled right."""
+        key = api_key or self.settings.groq_api_key.get_secret_value()
+        if not key:
+            raise NotConfigured("no key")
+        data = {
+            "language": "en",
+            "temperature": "0",
+            "response_format": "verbose_json",
+            "prompt": f"Teams: {', '.join(teams)}."[:600],  # the limit is 224 tokens
+        }
+        for model in (self.settings.groq_speech_model, self.settings.groq_speech_fallback_model):
+            try:
+                response = httpx.post(
+                    f"{self.settings.groq_base_url}/audio/transcriptions",
+                    data={**data, "model": model},
+                    files={"file": ("command.wav", wav, "audio/wav")},
+                    headers={"Authorization": f"Bearer {key}"},
+                    timeout=30,
+                )
+                response.raise_for_status()
+                return _spoken(response.json())
+            except httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError:
+                continue
+        raise ModelError("no usable reply")
 
     def extract(self, text: str, teams: list[str], api_key: str | None = None) -> Reply:
         """Uses the business's own key when it has one, otherwise the server's."""

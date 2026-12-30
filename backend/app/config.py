@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "openai/gpt-oss-120b"
     groq_fallback_model: str = "openai/gpt-oss-20b"
+    groq_speech_model: str = "whisper-large-v3-turbo"
+    groq_speech_fallback_model: str = "whisper-large-v3"
     # The services a business can connect. Fixed here, never taken from a user; tests point them
     # at stand-ins.
     notion_base_url: str = "https://api.notion.com"
@@ -41,6 +43,10 @@ class Settings(BaseSettings):
     commands_per_user_per_day: int = 30
     commands_per_workspace_per_day: int = 100
     commands_in_total_per_day: int = 200
+    # Groq's free speech limit is much smaller than its text limit, so these are lower.
+    voice_per_user_per_day: int = 20
+    voice_per_workspace_per_day: int = 50
+    voice_in_total_per_day: int = 90
 
     @property
     def is_production(self) -> bool:

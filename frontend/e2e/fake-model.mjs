@@ -55,6 +55,11 @@ createServer((request, response) => {
   request.on("data", (chunk) => (body += chunk));
   request.on("end", () => {
     if (/^\/(notion|slack|google)\//.test(request.url)) return services(request, response, body);
+    if (request.url.endsWith("/audio/transcriptions")) {
+      response.setHeader("Content-Type", "application/json");
+      const spoken = "Add the influencer review to marketing and follow up next week";
+      return response.end(JSON.stringify({ text: spoken }));
+    }
     if (request.method !== "POST") {
       // Listing models is how a business's key is checked.
       response.statusCode = request.headers.authorization?.includes("refused") ? 401 : 200;

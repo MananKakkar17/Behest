@@ -9,7 +9,7 @@ from sqlalchemy import text
 from starlette.routing import Route
 
 from app import mcp_server
-from app.api import activity, auth, commands, connections, integrations, tasks, team
+from app.api import activity, auth, commands, connections, integrations, tasks, team, voice
 from app.config import Settings, get_settings
 from app.db import make_session_factory
 from app.llm import GroqModel
@@ -96,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(connections.router)
     app.include_router(integrations.router)
+    app.include_router(voice.router)
     agent_endpoint, app.state.mcp_sessions = mcp_server.build(app)
     app.router.routes.append(Route(mcp_server.PATH, agent_endpoint, methods=["POST"]))
     return app

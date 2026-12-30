@@ -19,11 +19,19 @@ class FakeModel:
         self.seen: list[tuple[str, list[str]]] = []
         self.keys: list[str | None] = []  # which key each call was made with
         self.key_accepted = True
+        self.words = "Add the influencer review to marketing"
+        self.recordings: list[tuple[bytes, list[str], str | None]] = []
 
     def check_key(self, key: str) -> bool:
         if self.error:
             raise self.error
         return self.key_accepted
+
+    def transcribe(self, wav: bytes, teams: list[str], api_key: str | None = None) -> str:
+        self.recordings.append((wav, teams, api_key))
+        if self.error:
+            raise self.error
+        return self.words
 
     def extract(self, text: str, teams: list[str], api_key: str | None = None) -> Reply:
         self.seen.append((text, teams))

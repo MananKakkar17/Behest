@@ -4,6 +4,7 @@ import { api, type CommandResult, type Destinations, type Member, type Team } fr
 import type { Me } from "../lib/api";
 import { ActionCard } from "./ActionCard";
 import { Button, Card, Field, Notice } from "./ui";
+import { Voice } from "./Voice";
 
 /** The command box and the cards waiting for a decision. */
 export function Commands({ me }: { me: Me }) {
@@ -56,6 +57,12 @@ export function Commands({ me }: { me: Me }) {
     client.invalidateQueries({ queryKey: ["audit"] });
   }
 
+  /** Spoken words go into the box first, so a failure leaves them there to fix or send again. */
+  function onWords(spoken: string) {
+    setWords(spoken);
+    if (spoken.length <= 1000) send.mutate(spoken);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (words.trim()) send.mutate(words);
@@ -81,7 +88,11 @@ export function Commands({ me }: { me: Me }) {
             Make cards
           </Button>
           <Notice>{send.error?.message}</Notice>
+          <Notice>{words.length > 1000 ? "That is too long. Shorten it, then press Make cards." : null}</Notice>
         </form>
+        <div className="mt-3">
+          <Voice disabled={send.isPending} onWords={onWords} />
+        </div>
       </Card>
 
       <Notice>{pending.error?.message ?? teams.error?.message ?? members.error?.message}</Notice>

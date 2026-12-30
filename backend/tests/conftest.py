@@ -51,7 +51,7 @@ def clean_database(owner):
                 "TRUNCATE workspaces, teams, users, sessions, invites, login_attempts, audit_log, "
                 "commands, proposed_actions, tasks, followups, "
                 "checkpoints, checkpoint_blobs, checkpoint_writes, workspace_keys, agent_tokens, "
-                "integrations, oauth_states, outbox CASCADE"
+                "integrations, oauth_states, outbox, voice_uses CASCADE"
             )
         )
         c.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))

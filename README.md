@@ -5,8 +5,8 @@
 Behest is a voice-first operations agent for small businesses: say what you need, approve it, and
 it creates tasks, follow-ups and updates, with role-based access.
 
-> **In development.** Typed commands, tasks and connections work. Voice is not built yet. The
-> Notion, Slack and Google Calendar connections are tested against stand-ins, not yet live accounts.
+> **In development.** Typed and spoken commands, tasks and connections work. It is not deployed yet.
+> The Notion, Slack and Google Calendar connections are tested against stand-ins, not yet live accounts.
 
 ## Progress
 
@@ -16,12 +16,16 @@ it creates tasks, follow-ups and updates, with role-based access.
 | 1 | Typed command, approval card, task | Built |
 | 2 | Tasks, team views, own key, own assistant (MCP) | Built |
 | 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | Built |
-| 4 | Voice | |
+| 4 | Voice | Built |
 | 5 | Hardening | |
-| 6 | Evaluation, deployment, demo | |
+| 6 | Evaluation, demo video | |
+| 7–11 | Daily helpers, marketing and sales, commerce and finance, insight, look and landing page | |
+| 12 | Deployment and public demo | |
 
 ## What works today
 
+- Speak a command instead of typing it. The words become the same cards, which you approve. The
+  recording goes to Groq and is not kept.
 - Approved tasks can be copied to the team's Notion database and Slack channel, and follow-ups to
   Google Calendar. Each send shows as sent, waiting or not sent, with a way to send again.
 - Tasks with status, priority, dates, assignee and amount. Each role sees only its own slice, and
@@ -84,6 +88,12 @@ A LangGraph graph: `extract -> resolve -> wait for approval -> execute`.
 - Dates, teams and people are worked out by code. When it is unsure, the card asks you.
 - The graph pauses until you decide, and its state is kept in PostgreSQL, so a restart loses nothing.
 - Your command and team names go to Groq. Use made-up data.
+
+## How voice works
+
+The browser records, converts to 16 kHz mono WAV and uploads it. The server checks type, length and
+silence, applies daily limits, and asks Whisper on Groq for the words. Those go through the ordinary
+command path, so voice cannot do anything typing cannot.
 
 ## How work reaches other tools
 

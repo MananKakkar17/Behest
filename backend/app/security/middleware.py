@@ -6,11 +6,13 @@ import uuid
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
+from app.audio import MAX_BYTES
 from app.config import Settings
 
 log = logging.getLogger("behest.http")
 
 MAX_BODY_BYTES = 64 * 1024
+LARGER_BODIES = {"/api/transcriptions": MAX_BYTES}  # a voice recording
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 SECURITY_HEADERS = {
@@ -61,11 +63,12 @@ class SecurityMiddleware:
             log.warning("origin_refused path=%s request_id=%s", scope["path"], request_id)
             return await refuse(403, "Request origin not allowed")
 
+        limit = LARGER_BODIES.get(scope["path"], MAX_BODY_BYTES)
         length = headers.get("content-length", "0")
-        if not length.isdigit() or int(length) > MAX_BODY_BYTES:
+        if not length.isdigit() or int(length) > limit:
             return await refuse(413, "Request too large")
 
-        # Read the whole (small) body first, so a body with no declared length is capped too.
+        # Read the whole body first, so a body with no declared length is capped too.
         body = bytearray()
         more = True
         while more:
@@ -74,7 +77,7 @@ class SecurityMiddleware:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > MAX_BODY_BYTES:
+            if len(body) > limit:
                 return await refuse(413, "Request too large")
 
         replayed = False

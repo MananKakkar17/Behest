@@ -264,3 +264,17 @@ class Delivery(Base):
     url: Mapped[str] = mapped_column(String(500), default="", server_default="")
     extra: Mapped[str] = mapped_column(String(100), default="", server_default="")
     created_at: Mapped[datetime] = _now()
+
+
+class VoiceUse(Base):
+    """One recording turned into text, kept only to count against the daily limits."""
+
+    __tablename__ = "voice_uses"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    seconds: Mapped[int]
+    uses_server_key: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
