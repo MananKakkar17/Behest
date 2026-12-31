@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from langgraph.types import Command as Resume
@@ -10,15 +10,18 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app import audit, undo
 from app.actions import REGISTRY, allowed_teams
 from app.api.deps import Auth, require
+from app.api.tasks import views
 from app.db import get_db
 from app.erase import erased_use
 from app.llm import Extraction, KeyUnreadable, ModelError, NotConfigured
-from app.models import Command, ProposedAction, User, Workspace, WorkspaceKey
+from app.models import Command, ProposedAction, Task, User, Workspace, WorkspaceKey
 from app.permissions import Permission, permissions_for
 from app.pipeline import Context, today_in
 from app.schemas import CommandIn
+from app.task_access import ordered, visible
 
 router = APIRouter(prefix="/api", tags=["commands"])
 log = logging.getLogger("behest.commands")
@@ -32,6 +35,25 @@ class ActionOut(BaseModel):
     payload: dict
     notes: list[str]
     depends_on: uuid.UUID | None
+    about: str  # for a change or an undo: which task, in words
+    can_undo: bool
+    undone: bool
+
+
+class Listed(BaseModel):
+    id: uuid.UUID
+    title: str
+    team: str
+    assignee: str | None
+    priority: str
+    status: str
+    due_date: date | None
+    overdue: bool
+
+
+class Answer(BaseModel):
+    tasks: list[Listed]
+    more: int
 
 
 class CommandOut(BaseModel):
@@ -40,9 +62,51 @@ class CommandOut(BaseModel):
     source: str
     unclear: list[str]
     actions: list[ActionOut]
+    answer: Answer | None
 
 
-def _view(db: Session, command: Command) -> CommandOut:
+SHOWN = 20
+
+
+def _answer(db: Session, user: User, asks: dict) -> Answer:
+    """ "What's on my list?", worked out by code from what this person may see. No model writes it."""
+    today = today_in(db.get(Workspace, user.workspace_id).timezone)
+    query = visible(user)
+    if asks["status"]:
+        query = query.where(Task.status == asks["status"])
+    else:
+        query = query.where(Task.status != "done")
+    if asks["team_id"]:
+        query = query.where(Task.team_id == uuid.UUID(asks["team_id"]))
+    if asks["overdue"]:
+        query = query.where(Task.due_date < today)
+    if asks["until"]:
+        query = query.where(Task.due_date <= date.fromisoformat(asks["until"]))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = list(db.scalars(ordered(query, today).limit(SHOWN)))
+    keep = set(Listed.model_fields)
+    return Answer(
+        tasks=[Listed(**t.model_dump(include=keep)) for t in views(db, user, rows, today)],
+        more=max(total - SHOWN, 0),
+    )
+
+
+def _about(db: Session, user: User, action: ProposedAction) -> str:
+    if action.type == "update_task" and action.payload.get("task_id"):
+        task = db.scalar(visible(user).where(Task.id == uuid.UUID(action.payload["task_id"])))
+        return task.title if task else ""
+    if action.type == "undo" and action.payload.get("target_id"):
+        target = db.get(ProposedAction, uuid.UUID(action.payload["target_id"]))
+        task = undo.task_of(db, target) if target else None
+        if task is None or task.workspace_id != user.workspace_id:
+            return ""
+        what = {"create_task": "the new task", "create_followup": "the follow-up on",
+                "update_task": "the change to"}[target.type]  # fmt: skip
+        return f"{what} “{task.title}”"
+    return ""
+
+
+def _view(db: Session, command: Command, user: User) -> CommandOut:
     actions = db.scalars(
         select(ProposedAction)
         .where(ProposedAction.command_id == command.id)
@@ -53,7 +117,21 @@ def _view(db: Session, command: Command) -> CommandOut:
         text=command.text,
         source=command.source,
         unclear=command.unclear,
-        actions=[ActionOut.model_validate(a, from_attributes=True) for a in actions],
+        actions=[
+            ActionOut(
+                id=a.id,
+                type=a.type,
+                state=a.state,
+                payload=a.payload,
+                notes=a.notes,
+                depends_on=a.depends_on,
+                about=_about(db, user, a),
+                can_undo=undo.can_undo(a),
+                undone=a.undone_at is not None,
+            )
+            for a in actions
+        ],
+        answer=_answer(db, user, command.asks) if command.asks else None,
     )
 
 
@@ -118,7 +196,7 @@ def start_command(
             ) from None
         raise HTTPException(502, "Could not understand that just now. Try again.") from None
     db.refresh(command)
-    return _view(db, command)
+    return _view(db, command, user)
 
 
 @router.post("/commands", response_model=CommandOut, status_code=201)
@@ -146,7 +224,7 @@ def pending_commands(auth: Auth = Depends(creator), db: Session = Depends(get_db
         .order_by(Command.created_at.desc())
         .limit(20)
     )
-    return [_view(db, c) for c in commands]
+    return [_view(db, c, auth.user) for c in commands]
 
 
 def _decide(action_id: uuid.UUID, card: dict | None, request: Request, auth: Auth, db: Session) -> CommandOut:
@@ -198,7 +276,7 @@ def _decide(action_id: uuid.UUID, card: dict | None, request: Request, auth: Aut
     pipeline.graph.invoke(Resume(resume=decision), config, context=context, durability="sync")
     request.app.state.worker.wake()  # there may be something to send now
     db.expire_all()  # the graph saved through its own sessions
-    return _view(db, command)
+    return _view(db, command, user)
 
 
 @router.post("/actions/{action_id}/approve", response_model=CommandOut)
@@ -217,3 +295,29 @@ def reject(
     action_id: uuid.UUID, request: Request, auth: Auth = Depends(creator), db: Session = Depends(get_db)
 ):
     return _decide(action_id, None, request, auth, db)
+
+
+@router.post("/actions/{action_id}/undo", response_model=CommandOut)
+def undo_action(
+    action_id: uuid.UUID, request: Request, auth: Auth = Depends(creator), db: Session = Depends(get_db)
+):
+    """The Undo button. Pressing it is the approval."""
+    user = auth.user
+    row = db.execute(
+        select(ProposedAction, Command)
+        .join(Command, Command.id == ProposedAction.command_id)
+        .where(
+            ProposedAction.id == action_id,
+            Command.workspace_id == user.workspace_id,
+            Command.user_id == user.id,
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(404, "That card was not found")
+    command = row[1]
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:id))"), {"id": str(command.id)})
+    title = undo.apply(db, user, action_id)
+    audit.record(db, user.workspace_id, user.id, "action.undone", title)
+    db.commit()
+    request.app.state.worker.wake()  # copies in other tools are removed by the worker
+    return _view(db, command, user)

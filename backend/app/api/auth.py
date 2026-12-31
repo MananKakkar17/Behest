@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import audit, two_step
 from app.api.deps import Auth, current_auth, end_session, start_session
 from app.db import get_db
-from app.models import AgentToken, LoginAttempt, Team, User, UserSession, Workspace
+from app.models import AgentToken, LoginAttempt, PasswordReset, Team, User, UserSession, Workspace
 from app.permissions import Role, permissions_for
 from app.schemas import LoginIn, MeOut, PasswordChangeIn, SignupIn, TeamOut
 from app.security import captcha, passwords
@@ -176,6 +176,7 @@ def change_password(
     user.password_hash = passwords.hash_password(body.new_password)
     db.execute(delete(UserSession).where(UserSession.user_id == user.id))  # signs out other devices
     db.execute(delete(AgentToken).where(AgentToken.user_id == user.id))  # and disconnects assistants
+    db.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))  # and any reset link
     session = start_session(request, response, db, user)
     audit.record(db, user.workspace_id, user.id, "password.changed")
     db.commit()

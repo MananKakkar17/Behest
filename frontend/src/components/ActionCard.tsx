@@ -1,9 +1,27 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type Action, api, ApiError, type CommandResult, type Destinations, type Member, type Team } from "../lib/api";
+import {
+  type Action,
+  api,
+  ApiError,
+  type CommandResult,
+  type Destinations,
+  type Member,
+  type TaskItem,
+  type TaskStatus,
+  type Team,
+} from "../lib/api";
 import { Button, Field, Notice, Select } from "./ui";
 
-const HEADINGS = { create_task: "New task", create_followup: "Follow-up" };
+const HEADINGS = { create_task: "New task", create_followup: "Follow-up", update_task: "Change", undo: "Undo" };
+
+/** What a card was about, in a few words, once it has been decided. */
+function summary(action: Action, title?: string) {
+  if (action.type === "create_task") return title || "Untitled task";
+  if (action.type === "create_followup") return "Follow-up";
+  if (action.type === "update_task") return action.about ? `Change to “${action.about}”` : "Change to a task";
+  return action.about ? `Undo ${action.about}` : "Undo";
+}
 
 /** One thing Behest proposes to do. Nothing happens until Approve is pressed. */
 export function ActionCard({
@@ -12,6 +30,7 @@ export function ActionCard({
   parent,
   teams,
   members,
+  tasks,
   destinations,
   onDecided,
 }: {
@@ -20,6 +39,7 @@ export function ActionCard({
   parent?: Action;
   teams: Team[];
   members: Member[];
+  tasks: TaskItem[];
   destinations?: Destinations;
   onDecided: (result: CommandResult) => void;
 }) {
@@ -33,6 +53,10 @@ export function ActionCard({
       ),
     onSuccess: onDecided,
   });
+  const takeBack = useMutation({
+    mutationFn: () => api<CommandResult>(`/actions/${action.id}/undo`, "POST"),
+    onSuccess: onDecided,
+  });
   const error = decide.error as ApiError | null;
   const fields = error?.fields ?? {};
   const task = action.type === "create_task";
@@ -44,11 +68,19 @@ export function ActionCard({
 
   if (action.state !== "pending") {
     return (
-      <article aria-label={heading} className="rounded-lg border border-line px-4 py-3">
+      <article aria-label={heading} className="grid grid-cols-1 gap-2 rounded-lg border border-line px-4 py-3">
         <p className="wrap-anywhere">
-          <span className="font-semibold">{action.state === "approved" ? "Approved" : "Rejected"}:</span>{" "}
-          {task ? card.title || "Untitled task" : "Follow-up"}
+          <span className="font-semibold">
+            {action.undone ? "Undone" : action.state === "approved" ? "Approved" : "Rejected"}:
+          </span>{" "}
+          {summary(action, card.title)}
         </p>
+        <Notice>{takeBack.error?.message}</Notice>
+        {action.can_undo && (
+          <Button tone="secondary" className="justify-self-start" busy={takeBack.isPending} onClick={() => takeBack.mutate()}>
+            Undo
+          </Button>
+        )}
       </article>
     );
   }
@@ -101,7 +133,38 @@ export function ActionCard({
             </div>
           </>
         )}
-        {!task && (
+        {action.type === "update_task" && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Select label="Task" value={card.task_id ?? ""} error={fields.task_id} onChange={(e) => set({ task_id: e.target.value || null })}>
+              <option value="">Choose a task</option>
+              {tasks.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </Select>
+            <Select label="New status" value={card.status ?? ""} error={fields.status} onChange={(e) => set({ status: (e.target.value || null) as TaskStatus | null })}>
+              <option value="">No change</option>
+              <option value="open">To do</option>
+              <option value="in_progress">In progress</option>
+              <option value="done">Done</option>
+            </Select>
+            <Select label="New priority" value={card.priority ?? ""} error={fields.priority} onChange={(e) => set({ priority: (e.target.value || undefined) as "low" | undefined })}>
+              <option value="">No change</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </Select>
+            <Field label="New due date" type="date" value={card.due_date ?? ""} error={fields.due_date} onChange={(e) => set({ due_date: e.target.value || null })} />
+          </div>
+        )}
+        {action.type === "undo" && (
+          <p className="wrap-anywhere">
+            Approving takes back {action.about || "your last approval"}. Copies sent to other tools are
+            removed.
+          </p>
+        )}
+        {action.type === "create_followup" && (
           <Field
             label="Follow up on"
             type="date"
@@ -112,7 +175,7 @@ export function ActionCard({
           />
         )}
         {places.length > 0 && <p className="wrap-anywhere">Approving also sends this to {places.join(" and ")}.</p>}
-        {!task && destinations?.calendar && <p>Approving also adds it to the business's Google Calendar.</p>}
+        {action.type === "create_followup" && destinations?.calendar && <p>Approving also adds it to the business's Google Calendar.</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" busy={decide.isPending && decide.variables} disabled={blocked || decide.isPending}>
             Approve

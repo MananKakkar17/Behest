@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Turnstile } from "../components/Turnstile";
@@ -97,6 +97,7 @@ export function Login() {
           Sign in
         </Button>
       </form>
+      <p className="mt-3 text-quiet">Forgot your password? Ask your founder for a reset link.</p>
       <p className="mt-6">
         New here?{" "}
         <Link to="/signup" className="text-accent-text underline underline-offset-4">
@@ -173,6 +174,66 @@ export function AcceptInvite() {
         <Field label="Choose a password" name="password" type="password" autoComplete="new-password" required hint="At least 12 characters. A short sentence works well." error={form.error?.fields.password} />
         <Button type="submit" busy={form.busy}>
           Join workspace
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+export function ResetPassword() {
+  // The token sits after "#", which the browser never sends to a server.
+  const token = useLocation().hash.slice(1);
+  const [done, setDone] = useState(false);
+  const link = useQuery({
+    queryKey: ["reset", token],
+    queryFn: () => api<{ email: string }>("/resets/lookup", "POST", { token }),
+    enabled: !!token,
+    retry: false,
+  });
+  const save = useMutation({
+    mutationFn: (password: string) => api("/resets/accept", "POST", { token, password }),
+    onSuccess: () => setDone(true),
+  });
+  const error = save.error as ApiError | null;
+  const signIn = (
+    <p className="mt-6">
+      <Link to="/login" className="text-accent-text underline underline-offset-4">
+        Go to sign in
+      </Link>
+    </p>
+  );
+
+  if (done) {
+    return (
+      <AuthLayout title="Password changed">
+        <p>Sign in with your new password. Other devices have been signed out.</p>
+        {signIn}
+      </AuthLayout>
+    );
+  }
+  if (token && link.isPending) return <Loading />;
+  if (!link.data) {
+    return (
+      <AuthLayout title="Reset password">
+        <Notice>{link.error?.message ?? "This link is not valid. Ask for a new one."}</Notice>
+        {signIn}
+      </AuthLayout>
+    );
+  }
+  return (
+    <AuthLayout title="Choose a new password">
+      <p className="mb-4 wrap-anywhere text-quiet">{link.data.email}</p>
+      <form
+        className="grid grid-cols-1 gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(String(new FormData(e.currentTarget).get("password")));
+        }}
+      >
+        <Notice>{error && !error.fields.password ? error.message : null}</Notice>
+        <Field label="New password" name="password" type="password" autoComplete="new-password" required hint="At least 12 characters. A short sentence works well." error={error?.fields.password} />
+        <Button type="submit" busy={save.isPending}>
+          Save password
         </Button>
       </form>
     </AuthLayout>

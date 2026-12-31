@@ -16,6 +16,8 @@ PUBLIC = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/invites/lookup"),
     ("POST", "/api/invites/accept"),
+    ("POST", "/api/resets/lookup"),  # the link's own secret is what proves who you are
+    ("POST", "/api/resets/accept"),
 }
 SOME_ID = "00000000-0000-0000-0000-000000000000"
 

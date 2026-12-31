@@ -17,6 +17,15 @@ export function Team({ me }: { me: Me }) {
   });
   const confirm = useRef<HTMLDialogElement>(null);
   const [leaving, setLeaving] = useState<Member>();
+  const [reset, setReset] = useState<{ name: string; link: string }>();
+  const [copied, setCopied] = useState(false);
+  const resetLink = useMutation({
+    mutationFn: (member: Member) => api<{ link: string }>(`/members/${member.id}/reset-link`, "POST"),
+    onSuccess: ({ link }, member) => {
+      setCopied(false);
+      setReset({ name: member.name, link });
+    },
+  });
 
   if (members.isPending || teams.isPending) return <Loading />;
   if (members.error || teams.error) return <Notice>{(members.error ?? teams.error)!.message}</Notice>;
@@ -27,7 +36,7 @@ export function Team({ me }: { me: Me }) {
         {founder ? "Changing someone's access signs them out." : "The people you work with."}
       </PageTitle>
       <div className="grid grid-cols-1 gap-4">
-        <Notice>{update.error?.message}</Notice>
+        <Notice>{update.error?.message ?? resetLink.error?.message}</Notice>
         <Card title="Members">
           <ul className="divide-y divide-line">
             {members.data.map((member) => (
@@ -84,11 +93,31 @@ export function Team({ me }: { me: Me }) {
                     >
                       {member.is_active === false ? "Reactivate" : "Deactivate"}
                     </Button>
+                    {member.is_active !== false && (
+                      <Button tone="quiet" onClick={() => resetLink.mutate(member)}>
+                        Reset password
+                      </Button>
+                    )}
                   </div>
                 )}
               </li>
             ))}
           </ul>
+          {reset && (
+            <div className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-field-line p-3">
+              <p className="font-medium">Send this to {reset.name} yourself. It works once, for 1 hour.</p>
+              <code className="font-mono text-sm break-all" data-testid="reset-link">
+                {reset.link}
+              </code>
+              <Button
+                tone="secondary"
+                className="justify-self-start"
+                onClick={() => navigator.clipboard.writeText(reset.link).then(() => setCopied(true))}
+              >
+                {copied ? "Copied" : "Copy link"}
+              </Button>
+            </div>
+          )}
         </Card>
         {founder && <Invites teams={teams.data} />}
       </div>

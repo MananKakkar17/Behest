@@ -9,6 +9,14 @@ const ACTIONS: Record<string, string> = {
   "followup.created": "Set a follow-up for",
   "action.rejected": "Rejected a card",
   "task.updated": "Changed the task",
+  "action.undone": "Undid",
+  "removal.failed": "Could not remove, so remove it yourself:",
+  "password.link_created": "Made a password reset link for",
+  "password.reset": "Reset their password",
+  "two_step.enabled": "Turned on two-step login",
+  "two_step.disabled": "Turned off two-step login",
+  "two_step.backup_used": "Signed in with a backup code",
+  "account.erased": "Deleted their account",
   "connection.added": "Connected a key for",
   "connection.removed": "Removed the key for",
   "agent.connected": "Created the assistant token",
@@ -39,7 +47,7 @@ export function Activity() {
             <li key={entry.id} className="py-3 first:pt-0 last:pb-0">
               <p className="wrap-anywhere">
                 <span className="font-medium">{entry.actor}</span>: {ACTIONS[entry.action] ?? entry.action}{" "}
-                {entry.action !== "workspace.created" && entry.action !== "invite.accepted" && entry.target}
+                {entry.action !== "workspace.created" && entry.action !== "invite.accepted" && entry.action !== "password.reset" && entry.target}
               </p>
               <p className="text-sm text-quiet">{new Date(entry.created_at).toLocaleString()}</p>
             </li>

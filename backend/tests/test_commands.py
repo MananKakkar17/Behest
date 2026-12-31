@@ -111,12 +111,13 @@ def test_a_person_is_found_by_name_but_never_guessed(founder):
 
 
 def test_model_cannot_invent_an_ability():
-    for kind in ("delete_task", "send_email", "pay_invoice"):
+    for kind in ("delete_task", "send_email", "pay_invoice", "mark_paid", "remove_member"):
         with pytest.raises(ValidationError):
             Extraction.model_validate({"actions": [{"type": kind}], "unclear": []})
     with pytest.raises(ValidationError):
         Extraction.model_validate({"actions": [{**task(), "approved": True}], "unclear": []})
-    assert set(actions.REGISTRY) == {"create_task", "create_followup"}
+    # Every ability, by name. "show_list" is not one: it changes nothing. "undo" cancels, never deletes.
+    assert set(actions.REGISTRY) == {"create_task", "create_followup", "update_task", "undo"}
     assert all(kind.level == "approval" for kind in actions.REGISTRY.values())
 
 

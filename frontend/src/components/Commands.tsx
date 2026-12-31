@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type CommandResult, type Destinations, type Member, type Team } from "../lib/api";
+import { api, type CommandResult, type Destinations, type Member, type TaskItem, type Team } from "../lib/api";
 import type { Me } from "../lib/api";
 import { ActionCard } from "./ActionCard";
+import { Answer } from "./Answer";
 import { Button, Card, Field, Notice } from "./ui";
 import { Voice } from "./Voice";
 
@@ -35,6 +36,8 @@ export function Commands({ me }: { me: Me }) {
   }, [refetch]);
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => api<Team[]>("/teams") });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api<Member[]>("/members") });
+  // The choices on a card that changes a task.
+  const tasks = useQuery({ queryKey: ["tasks", "choices"], queryFn: () => api<TaskItem[]>("/tasks") });
 
   const destinations = useQuery({
     queryKey: ["destinations"],
@@ -50,8 +53,18 @@ export function Commands({ me }: { me: Me }) {
   });
 
   function onDecided(result: CommandResult) {
+    // An approved undo also changes the card it took back, which may belong to an earlier command.
+    const taken = new Set(
+      result.actions.filter((a) => a.type === "undo" && a.state === "approved").map((a) => a.payload.target_id),
+    );
     client.setQueryData<CommandResult[]>(["pending"], (old = []) =>
-      old.map((command) => (command.id === result.id ? result : command)),
+      old.map((command) => {
+        if (command.id === result.id) return result;
+        const actions = command.actions.map((a) =>
+          taken.has(a.id) || taken.has(a.depends_on ?? "") ? { ...a, undone: true, can_undo: false } : a,
+        );
+        return { ...command, actions };
+      }),
     );
     client.invalidateQueries({ queryKey: ["tasks"] });
     client.invalidateQueries({ queryKey: ["audit"] });
@@ -81,7 +94,7 @@ export function Commands({ me }: { me: Me }) {
             value={words}
             maxLength={1000}
             autoComplete="off"
-            hint="For example: Add the influencer review to marketing, high priority, due 10 January, and follow up next week."
+            hint="Try: Add the influencer review to marketing, due Friday. Mark the courier call done. What is on my list?"
             onChange={(e) => setWords(e.target.value)}
           />
           <Button type="submit" busy={send.isPending} className="justify-self-start">
@@ -105,7 +118,8 @@ export function Commands({ me }: { me: Me }) {
               Not done: {note}
             </p>
           ))}
-          {command.actions.length === 0 && <p className="text-quiet">No cards came out of that.</p>}
+          {command.answer && <Answer answer={command.answer} />}
+          {command.actions.length === 0 && !command.answer && <p className="text-quiet">No cards came out of that.</p>}
           <div className="grid grid-cols-1 gap-3">
             {command.actions.map((action, index) => (
               <ActionCard
@@ -115,6 +129,7 @@ export function Commands({ me }: { me: Me }) {
                 parent={command.actions.find((a) => a.id === action.depends_on)}
                 teams={myTeams}
                 members={people}
+                tasks={tasks.data ?? []}
                 destinations={destinations.data}
                 onDecided={onDecided}
               />

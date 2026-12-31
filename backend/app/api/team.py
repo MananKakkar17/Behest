@@ -8,12 +8,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, password_reset
 from app.api.auth import me_payload
 from app.api.deps import Auth, current_auth, require, start_session
 from app.db import get_db
 from app.erase import ERASED_DOMAIN
-from app.models import AgentToken, Invite, Team, User, UserSession, Workspace
+from app.models import AgentToken, Invite, LoginAttempt, PasswordReset, Team, User, UserSession, Workspace
 from app.permissions import Permission, Role
 from app.schemas import (
     InviteAcceptIn,
@@ -25,6 +25,9 @@ from app.schemas import (
     MemberOut,
     MemberPatch,
     MeOut,
+    ResetAcceptIn,
+    ResetLinkOut,
+    ResetPreviewOut,
     TeamOut,
 )
 from app.security import passwords
@@ -105,6 +108,7 @@ def update_member(
         # Their old sessions carry the old access, so end them.
         db.execute(delete(UserSession).where(UserSession.user_id == member.id))
         db.execute(delete(AgentToken).where(AgentToken.user_id == member.id))
+        db.execute(delete(PasswordReset).where(PasswordReset.user_id == member.id))
         audit.record(
             db,
             workspace_id,
@@ -249,3 +253,67 @@ def accept_invite(body: InviteAcceptIn, request: Request, response: Response, db
     audit.record(db, user.workspace_id, user.id, "invite.accepted", user.email)
     db.commit()
     return me_payload(db, user, session)
+
+
+BAD_RESET = "This link is not valid. Ask for a new one."
+
+
+@router.post("/members/{member_id}/reset-link", response_model=ResetLinkOut, status_code=201)
+def create_reset_link(
+    member_id: uuid.UUID, request: Request, auth: Auth = Depends(manager), db: Session = Depends(get_db)
+):
+    """For someone in your business who forgot their password. You pass the link on yourself."""
+    request.app.state.limiter.check(f"reset:{auth.user.id}", 10, 3600)
+    member = db.scalar(select(User).where(User.id == member_id, User.workspace_id == auth.user.workspace_id))
+    if member is None or member.email.endswith(ERASED_DOMAIN):
+        raise HTTPException(404, "Member not found")
+    if member.role == Role.FOUNDER:
+        raise HTTPException(403, "Change your own password on the Account screen")
+    if not member.is_active:
+        raise HTTPException(409, "Reactivate this person first")
+    link, expires = password_reset.create(db, member, request.app.state.settings.app_origin)
+    audit.record(db, member.workspace_id, auth.user.id, "password.link_created", member.email)
+    db.commit()
+    return ResetLinkOut(link=link, expires_at=expires)
+
+
+def _open_reset(token: str):
+    return (
+        PasswordReset.token_hash == digest(token),
+        PasswordReset.used_at.is_(None),
+        PasswordReset.expires_at > datetime.now(UTC),
+    )
+
+
+@router.post("/resets/lookup", response_model=ResetPreviewOut)
+def lookup_reset(body: InviteTokenIn, request: Request, db: Session = Depends(get_db)):
+    request.app.state.limiter.check(f"reset-lookup:{client_ip(request)}", 20, 60)
+    reset = db.scalar(select(PasswordReset).where(*_open_reset(body.token)))
+    if reset is None:
+        raise HTTPException(404, BAD_RESET)
+    return ResetPreviewOut(email=db.get(User, reset.user_id).email)
+
+
+@router.post("/resets/accept", status_code=204)
+def accept_reset(body: ResetAcceptIn, request: Request, db: Session = Depends(get_db)):
+    """Sets the new password. It does not sign anyone in, so two-step login still applies."""
+    request.app.state.limiter.check(f"reset-accept:{client_ip(request)}", 10, 60)
+    # Claimed in one statement, so a link works once even if it is opened twice at the same moment.
+    reset = db.scalar(
+        update(PasswordReset)
+        .where(*_open_reset(body.token))
+        .values(used_at=datetime.now(UTC))
+        .returning(PasswordReset)
+    )
+    user = db.get(User, reset.user_id) if reset else None
+    if user is None or not user.is_active:
+        raise HTTPException(404, BAD_RESET)
+    if problem := passwords.policy_problem(body.password, user.email):
+        db.rollback()
+        raise HTTPException(422, [{"field": "password", "message": problem}])
+    user.password_hash = passwords.hash_password(body.password)
+    for model in (UserSession, AgentToken):
+        db.execute(delete(model).where(model.user_id == user.id))
+    db.execute(delete(LoginAttempt).where(LoginAttempt.email == user.email))  # lifts a lock
+    audit.record(db, user.workspace_id, user.id, "password.reset", user.email)
+    db.commit()

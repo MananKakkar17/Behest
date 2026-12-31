@@ -101,5 +101,21 @@ def insert_event(client, settings, token: str, event_id: str, summary: str, day:
     return str(as_dict(response, "Google Calendar").get("htmlLink") or "")
 
 
+def delete_event(client, settings, token: str, event_id: str) -> None:
+    response = send(
+        client,
+        "DELETE",
+        f"{settings.google_api_url}/calendars/primary/events/{event_id}",
+        "Google Calendar",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    if response.status_code in (404, 410):  # already gone
+        return
+    if response.status_code == 401:
+        raise Rejected(EXPIRED)
+    if response.status_code >= 300:
+        raise Rejected("Google Calendar did not remove the event.")
+
+
 def revoke(client: httpx.Client, settings: Settings, refresh_token: str) -> None:
     send(client, "POST", settings.google_revoke_url, "Google", data={"token": refresh_token})

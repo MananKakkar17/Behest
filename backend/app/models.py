@@ -130,6 +130,7 @@ class Command(Base):
     tokens: Mapped[int] = mapped_column(default=0)
     unclear: Mapped[list] = mapped_column(JSONB, default=list)
     source: Mapped[str] = mapped_column(String(60), default="")  # the agent's name, or "" for typed
+    asks: Mapped[dict | None] = mapped_column(JSONB)  # "what's on my list?": the filters asked for
     uses_server_key: Mapped[bool] = mapped_column(default=True)  # did it spend our free quota?
     created_at: Mapped[datetime] = _now()
 
@@ -152,6 +153,8 @@ class ProposedAction(Base):
     depends_on: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("proposed_actions.id"))
     state: Mapped[str] = mapped_column(String(10), default="pending")
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    undo: Mapped[dict | None] = mapped_column(JSONB)  # for a change: the values before and after
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Task(Base):
@@ -178,6 +181,7 @@ class Task(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
     created_at: Mapped[datetime] = _now()
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # undone, not deleted
 
 
 class FollowUp(Base):
@@ -189,6 +193,20 @@ class FollowUp(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposed_actions.id"), unique=True)
     created_at: Mapped[datetime] = _now()
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PasswordReset(Base):
+    """A one-time link to choose a new password. Only the hash of its token is stored."""
+
+    __tablename__ = "password_resets"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _workspace_fk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WorkspaceKey(Base):

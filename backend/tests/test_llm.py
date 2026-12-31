@@ -61,6 +61,17 @@ def test_a_bad_reply_falls_back_to_the_second_model(monkeypatch, bad):
     assert [c["body"]["model"] for c in calls] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 
 
+def test_the_second_model_reads_the_schema_and_is_held_to_it_just_the_same(monkeypatch):
+    invented = {"actions": [{"type": "create_task", "approved": True}], "unclear": []}
+    calls = answers(monkeypatch, "not json", invented)
+    with pytest.raises(ModelError):
+        model().extract("x", ["Sales"])
+    second = calls[1]["body"]
+    assert second["response_format"] == {"type": "json_object"} and "tools" not in second
+    assert json.dumps(response_schema()) in second["messages"][0]["content"]
+    assert second["messages"][1] == {"role": "user", "content": "x"}
+
+
 def test_two_bad_replies_give_up(monkeypatch):
     answers(monkeypatch, "nonsense", "nonsense")
     with pytest.raises(ModelError):

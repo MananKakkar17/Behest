@@ -15,9 +15,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import outbox
+from app import outbox, undo
 from app.models import FollowUp, ProposedAction, Task, Team, User
 from app.permissions import Permission, Role
+from app.task_access import visible
 
 FURTHEST = timedelta(days=5 * 366)
 
@@ -44,6 +45,19 @@ class TaskCard(_Card):
 
 class FollowUpCard(_Card):
     due_date: date
+
+
+class ChangeCard(_Card):
+    """Only what is filled in changes. Money, names and notes cannot be changed by a command."""
+
+    task_id: uuid.UUID | None = None
+    status: Literal["open", "in_progress", "done"] | None = None
+    priority: Literal["low", "medium", "high"] | None = None
+    due_date: date | None = None
+
+
+class UndoCard(_Card):
+    target_id: uuid.UUID
 
 
 def _problem(field: str, message: str) -> HTTPException:
@@ -81,7 +95,29 @@ def check_followup(db: Session, user: User, card: FollowUpCard, today: date, act
     task = db.scalar(select(Task).where(Task.action_id == action.depends_on))
     if task is None:
         raise HTTPException(409, "Approve the task before its follow-up")
+    if task.cancelled_at is not None:
+        raise HTTPException(409, "That task was undone")
     _check_date(card.due_date, today)
+
+
+def _changes(task: Task, card: ChangeCard) -> dict:
+    wanted = {"status": card.status, "priority": card.priority, "due_date": card.due_date}
+    return {f: v for f, v in wanted.items() if v is not None and v != getattr(task, f)}
+
+
+def check_change(db: Session, user: User, card: ChangeCard, today: date, action: ProposedAction) -> None:
+    task = db.scalar(visible(user).where(Task.id == card.task_id))
+    if task is None:
+        raise _problem("task_id", "Choose a task")
+    changes = _changes(task, card)
+    if not changes:
+        raise _problem("status", "Nothing would change. Pick a new status, priority or date.")
+    _check_date(changes.get("due_date"), today)
+
+
+def check_undo(db: Session, user: User, card: UndoCard, today: date, action: ProposedAction) -> None:
+    if card.target_id not in {a.id for a in undo.recent(db, user)}:
+        raise _problem("target_id", undo.GONE)
 
 
 def run_task(db: Session, user: User, card: TaskCard, action: ProposedAction) -> str:
@@ -114,6 +150,24 @@ def run_followup(db: Session, user: User, card: FollowUpCard, action: ProposedAc
     return task.title
 
 
+def run_change(db: Session, user: User, card: ChangeCard, action: ProposedAction) -> str:
+    task = db.scalars(visible(user).where(Task.id == card.task_id).with_for_update()).one()
+    changes = _changes(task, card)
+    # Kept so that this can be undone, and so that undoing never overwrites a later change.
+    action.undo = {
+        "before": {f: undo.plain(getattr(task, f)) for f in changes},
+        "after": {f: undo.plain(v) for f, v in changes.items()},
+    }
+    for field, value in changes.items():
+        setattr(task, field, value)
+    outbox.for_task_change(db, task, set(changes))
+    return task.title
+
+
+def run_undo(db: Session, user: User, card: UndoCard, action: ProposedAction) -> str:
+    return undo.apply(db, user, card.target_id)
+
+
 @dataclass(frozen=True)
 class ActionType:
     permission: Permission
@@ -131,4 +185,8 @@ REGISTRY: dict[str, ActionType] = {
     "create_followup": ActionType(
         Permission.CREATE_TASKS, "approval", FollowUpCard, check_followup, run_followup, "followup.created"
     ),
+    "update_task": ActionType(
+        Permission.CREATE_TASKS, "approval", ChangeCard, check_change, run_change, "task.updated"
+    ),
+    "undo": ActionType(Permission.CREATE_TASKS, "approval", UndoCard, check_undo, run_undo, "action.undone"),
 }

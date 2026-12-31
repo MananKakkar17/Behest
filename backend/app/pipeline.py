@@ -9,9 +9,10 @@ only when a person approves or rejects a card.
 """
 
 import os
+import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TypedDict
 from zoneinfo import ZoneInfo
 
@@ -30,12 +31,15 @@ from psycopg_pool import ConnectionPool  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
-from app import audit, dates  # noqa: E402
+from app import audit, dates, undo  # noqa: E402
 from app.actions import REGISTRY, allowed_teams  # noqa: E402
-from app.llm import Extraction, GroqModel, KeyUnreadable  # noqa: E402
-from app.models import Command, ProposedAction, Team, User, Workspace, WorkspaceKey  # noqa: E402
+from app.llm import Extracted, Extraction, GroqModel, KeyUnreadable  # noqa: E402
+from app.models import Command, ProposedAction, Task, Team, User, Workspace, WorkspaceKey  # noqa: E402
 from app.permissions import Role  # noqa: E402
 from app.security.vault import Unreadable, Vault  # noqa: E402
+from app.task_access import ordered, visible  # noqa: E402
+
+SMALL_WORDS = {"a", "an", "the", "task", "to", "for", "of", "on", "my", "our", "that", "one"}
 
 
 class State(TypedDict, total=False):
@@ -96,6 +100,70 @@ def _find_person(db: Session, user: User, name: str) -> list[User]:
     return full or [p for p in everyone if p.name.casefold().split()[0] == wanted]
 
 
+def _words(text: str) -> set[str]:
+    found = (w for w in re.findall(r"\w+", text.casefold()) if w not in SMALL_WORDS)
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in found}
+
+
+def matching(tasks: list[Task], said: str) -> list[Task]:
+    """The tasks those words could mean. Done by code, so task titles are never sent to the model."""
+    wanted = _words(said)
+    if not wanted:
+        return []
+    exact = [t for t in tasks if _words(t.title) == wanted]
+    found = exact or [t for t in tasks if wanted <= _words(t.title)]
+    return [t for t in found if t.status != "done"] or found
+
+
+def _change_card(item: Extracted, tasks: list[Task], today: date) -> tuple[dict, list[str]]:
+    notes: list[str] = []
+    found = matching(tasks, item.task or "")
+    if not item.task:
+        notes.append("Choose a task.")
+    elif not found:
+        notes.append(f"No task matches “{item.task}”. Choose which.")
+    elif len(found) > 1:
+        notes.append(f"More than one task matches “{item.task}”. Choose which.")
+    due = dates.resolve(item.due_phrase, today) if item.due_phrase else None
+    if item.due_phrase and not due:
+        notes.append(f"Could not work out “{item.due_phrase}”. Pick a date.")
+    if not (item.status or item.priority or item.due_phrase):
+        notes.append("Say what to change, or pick it below.")
+    payload = {
+        "task_id": str(found[0].id) if len(found) == 1 else None,
+        "status": item.status,
+        "priority": item.priority,
+        "due_date": due.isoformat() if due else None,
+    }
+    return payload, notes
+
+
+def _list_filters(item: Extracted, teams: list[Team], today: date) -> tuple[dict, str | None]:
+    """What "what's on my list?" asked for. The answer itself is read fresh each time it is shown."""
+    team = next((t for t in teams if item.team and t.name.casefold() == item.team.casefold()), None)
+    phrase = " ".join((item.due_phrase or "").lower().split())
+    status = None if item.status == "open" else item.status  # "open" means unfinished, started or not
+    asks = {"team_id": str(team.id) if team else None, "status": status, "until": None}
+    asks["overdue"] = phrase == "overdue"
+    note = None
+    if phrase and not asks["overdue"]:
+        sunday = today + timedelta(6 - today.weekday())
+        until = sunday if phrase == "this week" else dates.resolve(phrase, today)
+        asks["until"] = until.isoformat() if until else None
+        if not until:
+            note = f"Could not work out “{item.due_phrase}”, so this is the whole list."
+    return asks, note
+
+
+def _undo_target(db: Session, user: User, said: str | None, used: set) -> ProposedAction | None:
+    recent = [a for a in undo.recent(db, user) if a.id not in used]
+    if said:
+        recent = [a for a in recent if (t := undo.task_of(db, a)) and matching([t], said)]
+        # Naming a task means the task itself, not the follow-up made with it.
+        recent.sort(key=lambda a: a.type != "create_task")
+    return recent[0] if recent else None
+
+
 def resolve(state: State, runtime: Runtime[Context]) -> State:
     """Turns the model's words into real teams, people and dates, and saves one card per action."""
     extraction = Extraction.model_validate(state["extraction"])
@@ -108,6 +176,8 @@ def resolve(state: State, runtime: Runtime[Context]) -> State:
         teams = allowed_teams(db, user)
         unclear = [note[:200] for note in extraction.unclear]
         saved: dict[int, tuple[uuid.UUID, date | None]] = {}  # task position: its card and date
+        undoing: set[uuid.UUID] = set()
+        command.asks = None
 
         for position, item in enumerate(extraction.actions):
             notes: list[str] = []
@@ -143,6 +213,22 @@ def resolve(state: State, runtime: Runtime[Context]) -> State:
                     "priority": item.priority or "medium",
                     "due_date": due.isoformat() if due else None,
                 }
+            elif item.type == "update_task":
+                existing = list(db.scalars(ordered(visible(user), today).limit(500)))
+                payload, notes = _change_card(item, existing, today)
+            elif item.type == "show_list":
+                command.asks, note = _list_filters(item, teams, today)
+                if note:
+                    unclear.append(note)
+                continue
+            elif item.type == "undo":
+                target = _undo_target(db, user, item.task, undoing)
+                if target is None:
+                    what = f"matches “{item.task}”" if item.task else "is left to undo"
+                    unclear.append(f"Nothing you approved in the last 24 hours {what}.")
+                    continue
+                undoing.add(target.id)
+                payload = {"target_id": str(target.id)}
             else:
                 task = saved.get(item.refers_to if item.refers_to is not None else position - 1)
                 if task is None:

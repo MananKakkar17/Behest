@@ -10,7 +10,7 @@ import { Button, Loading, Notice } from "./components/ui";
 import { useMe } from "./lib/session";
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
-import { AcceptInvite, Login, Signup } from "./pages/Auth";
+import { AcceptInvite, Login, ResetPassword, Signup } from "./pages/Auth";
 import { Connections } from "./pages/Connections";
 import { Home } from "./pages/Home";
 import { Privacy } from "./pages/Privacy";
@@ -39,6 +39,7 @@ function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/invite" element={<AcceptInvite />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/reset" element={<ResetPassword />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
@@ -47,6 +48,7 @@ function App() {
   return (
     <Routes>
       <Route path="/privacy" element={<Privacy />} />
+      <Route path="/reset" element={<ResetPassword />} />
       <Route element={<AppShell me={user} />}>
         <Route path="/" element={<Home me={user} />} />
         <Route path="/team" element={<Team me={user} />} />

@@ -91,7 +91,10 @@ class FakeServices:
             return httpx.Response(200, json=page)
         for page in self.pages:
             if path == f"/v1/pages/{page['id']}":
-                page["properties"] = body["properties"]
+                if "in_trash" in body:
+                    page["in_trash"] = body["in_trash"]
+                else:
+                    page["properties"] = body["properties"]
                 return httpx.Response(200, json=page)
         return httpx.Response(404, json={})
 
@@ -125,6 +128,9 @@ class FakeServices:
         if path == "/revoke":
             self.revoked.append("google")
             return httpx.Response(200, json={})
+        if request.method == "DELETE":
+            gone = self.events.pop(path.rsplit("/", 1)[-1], None)
+            return httpx.Response(204 if gone else 410)
         event = json.loads(request.content)
         if event["id"] in self.events:
             return httpx.Response(409, json={})

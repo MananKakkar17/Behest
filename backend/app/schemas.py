@@ -94,6 +94,20 @@ class InviteAcceptIn(Input):
     password: Secret
 
 
+class ResetAcceptIn(Input):
+    token: Token
+    password: Secret
+
+
+class ResetLinkOut(BaseModel):
+    link: str
+    expires_at: datetime
+
+
+class ResetPreviewOut(BaseModel):
+    email: str
+
+
 class MemberPatch(Input):
     role: InviteRole | None = None
     team_id: uuid.UUID | None = None

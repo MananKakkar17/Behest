@@ -40,3 +40,6 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Voice recordings for the accuracy test: personal, never committed
+recordings*/

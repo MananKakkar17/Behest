@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import Select, case, false, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit, outbox
@@ -19,6 +19,7 @@ from app.outbox import TARGETS
 from app.permissions import Role
 from app.pipeline import today_in
 from app.schemas import Input
+from app.task_access import ordered, visible
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 
@@ -130,32 +131,6 @@ class TaskPatch(Input):
 CLEARABLE = {"assignee_id", "due_date", "amount"}
 
 
-def visible(user: User) -> Select:
-    """Every query for tasks starts here, so a task outside this is "not found" everywhere."""
-    query = select(Task).where(Task.workspace_id == user.workspace_id)
-    if user.role == Role.FOUNDER:
-        return query
-    if user.role == Role.TEAM_LEAD:
-        return query.where(Task.team_id == user.team_id)
-    if user.role == Role.MEMBER:
-        return query.where(Task.assignee_id == user.id)
-    if user.role == Role.FINANCE:
-        return query.where(or_(Task.amount.is_not(None), Task.for_finance))
-    return query.where(false())
-
-
-def ordered(query: Select, today: date) -> Select:
-    """Unfinished first, then overdue, priority, due date and age."""
-    return query.order_by(
-        case((Task.status == "done", 1), else_=0),
-        case((Task.due_date < today, 0), else_=1),
-        case((Task.priority == "high", 0), (Task.priority == "medium", 1), else_=2),
-        Task.due_date.asc().nulls_last(),
-        Task.created_at,
-        Task.id,
-    )
-
-
 def _today(db: Session, user: User) -> date:
     return today_in(db.get(Workspace, user.workspace_id).timezone)
 
@@ -187,7 +162,7 @@ def views(db: Session, user: User, tasks: list[Task], today: date) -> list[TaskO
     followups: dict[uuid.UUID, list[date]] = {}
     rows = db.execute(
         select(FollowUp.task_id, FollowUp.due_date)
-        .where(FollowUp.task_id.in_([t.id for t in tasks]))
+        .where(FollowUp.task_id.in_([t.id for t in tasks]), FollowUp.cancelled_at.is_(None))
         .order_by(FollowUp.due_date)
     )
     for task_id, due in rows:
@@ -198,9 +173,18 @@ def views(db: Session, user: User, tasks: list[Task], today: date) -> list[TaskO
         .where(Delivery.task_id.in_([t.id for t in tasks]), Delivery.workspace_id == user.workspace_id)
         .order_by(Delivery.created_at, Delivery.kind)
     )
+    undone = set(
+        db.scalars(
+            select(FollowUp.id).where(
+                FollowUp.task_id.in_([t.id for t in tasks]), FollowUp.cancelled_at.is_not(None)
+            )
+        )
+    )
     for row in sent:
-        if row.kind == "notion.update" and row.state == "done":
-            continue  # the page itself is already listed
+        if row.kind in ("notion.update", "google.remove") and row.state == "done":
+            continue  # the page itself is already listed, and a removed event is nothing to show
+        if row.kind == "google.event" and row.ref_id in undone:
+            continue
         out = DeliveryOut(id=row.id, target=TARGETS[row.kind], state=row.state, error=row.error, url=row.url)
         deliveries.setdefault(row.task_id, []).append(out)
     return [

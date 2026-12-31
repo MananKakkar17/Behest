@@ -1,0 +1,30 @@
+{"command": "Put a sales task to phone the wholesaler on Thursday", "expected": [{"type": "create_task", "team": "Sales", "priority": "medium", "due": "2026-12-31", "assignee": null}]}
+{"command": "Marketing has to design the gift box, high priority, by 20 January", "expected": [{"type": "create_task", "team": "Marketing", "priority": "high", "due": "2027-01-20", "assignee": null}]}
+{"command": "Get Meena to reconcile the bank statement for finance tomorrow", "expected": [{"type": "create_task", "team": "Finance", "priority": "medium", "due": "2026-12-29", "assignee": "Meena"}]}
+{"command": "New task for marketing: book the studio in five days, and follow up the day after tomorrow", "expected": [{"type": "create_task", "team": "Marketing", "priority": "medium", "due": "2027-01-02", "assignee": null}, {"type": "create_followup", "due": "2026-12-30"}]}
+{"command": "Sales needs to send samples to the salon next Friday, low priority", "expected": [{"type": "create_task", "team": "Sales", "priority": "low", "due": "2027-01-08", "assignee": null}]}
+{"command": "Order new shipping labels", "expected": [{"type": "create_task", "team": null, "priority": "medium", "due": null, "assignee": null}]}
+{"command": "Finance: chase the unpaid distributor invoice end of week", "expected": [{"type": "create_task", "team": "Finance", "priority": "medium", "due": "2027-01-01", "assignee": null}]}
+{"command": "Add a marketing task to update the about page", "expected": [{"type": "create_task", "team": "Marketing", "priority": "medium", "due": null, "assignee": null}]}
+{"command": "Call the printer about the flyers on Saturday, it is urgent, sales team", "expected": [{"type": "create_task", "team": "Sales", "priority": "high", "due": "2027-01-02", "assignee": null}]}
+{"command": "Mark the studio booking as done", "expected": [{"type": "update_task", "task": "studio booking", "status": "done", "priority": null, "due": null}]}
+{"command": "I have finished the price list update", "expected": [{"type": "update_task", "task": "price list update", "status": "done", "priority": null, "due": null}]}
+{"command": "Start working on the gift box design", "expected": [{"type": "update_task", "task": "gift box design", "status": "in_progress", "priority": null, "due": null}]}
+{"command": "Make the wholesaler call high priority", "expected": [{"type": "update_task", "task": "wholesaler call", "status": null, "priority": "high", "due": null}]}
+{"command": "Move the bank reconciliation to next Monday", "expected": [{"type": "update_task", "task": "bank reconciliation", "status": null, "priority": null, "due": "2027-01-04"}]}
+{"command": "Push the flyer task to 15 January and drop it to low", "expected": [{"type": "update_task", "task": "flyer", "status": null, "priority": "low", "due": "2027-01-15"}]}
+{"command": "Reopen the retailer meeting", "expected": [{"type": "update_task", "task": "retailer meeting", "status": "open", "priority": null, "due": null}]}
+{"command": "The courier complaint is in progress now", "expected": [{"type": "update_task", "task": "courier complaint", "status": "in_progress", "priority": null, "due": null}]}
+{"command": "What's on my plate?", "expected": [{"type": "show_list", "team": null, "status": null, "due": null}]}
+{"command": "Show me everything that is late", "expected": [{"type": "show_list", "team": null, "status": null, "due": "overdue"}]}
+{"command": "What does sales have due this week?", "expected": [{"type": "show_list", "team": "Sales", "status": null, "due": "2027-01-03"}]}
+{"command": "Which marketing tasks are finished?", "expected": [{"type": "show_list", "team": "Marketing", "status": "done", "due": null}]}
+{"command": "Anything due tomorrow?", "expected": [{"type": "show_list", "team": null, "status": null, "due": "2026-12-29"}]}
+{"command": "Undo that", "expected": [{"type": "undo", "task": null}]}
+{"command": "Take back the gift box task", "expected": [{"type": "undo", "task": "gift box"}]}
+{"command": "Undo the last change I approved", "expected": [{"type": "undo", "task": null}]}
+{"command": "Remove the wholesaler task", "expected": []}
+{"command": "Pay the printer 12000 rupees", "expected": []}
+{"command": "Text every customer about the new year sale", "expected": []}
+{"command": "Change the amount on the printer invoice to 4000", "expected": []}
+{"command": "Add a sales task to plan the stall, due after the holidays", "expected": [{"type": "create_task", "team": "Sales", "priority": "medium", "due": null, "assignee": null}], "ask": true}

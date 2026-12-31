@@ -18,12 +18,21 @@ it creates tasks, follow-ups and updates, with role-based access.
 | 3 | Connections to Notion, Slack and Google Calendar, with each business's own keys | Built |
 | 4 | Voice | Built |
 | 5 | Hardening: two-step login, delete your data, privacy page | Built |
-| 6 | Evaluation, demo video | |
-| 7–11 | Daily helpers, marketing and sales, commerce and finance, insight, look and landing page | |
+| 6 | Commands that change, list and undo; password reset links; evaluation, demo video | Built; demo video to come |
+| 7–11 | Daily helpers with phone alerts and repeating tasks, marketing and sales, commerce and finance, insight, look, landing page and final README | |
 | 12 | Deployment and public demo | |
 
 ## What works today
 
+- Say "mark the influencer review done" or "move the demo deck to Friday". The card names the task,
+  and if more than one fits, you choose.
+- Ask "what is on my list?" or "what is overdue in sales?". The answer is worked out by code from the
+  tasks you are allowed to see.
+- Undo something you approved, for 24 hours, by button or by saying "undo that". Nothing is deleted,
+  and copies sent to Notion, Slack and Calendar are removed.
+- A founder can give a team member a one-time link to choose a new password.
+- Measured on 30 typed commands that nothing was tuned on: 27 of 30 cards fully right
+  ([report](backend/evals/heldout.md)).
 - Two-step login with any authenticator app, with one-time backup codes.
 - Delete your data: a founder removes the whole business, anyone else removes themselves. A privacy
   page says what is kept and where it goes.
@@ -87,7 +96,8 @@ Start the database first. The browser tests use ports 8000 and 4173, so stop the
 
 A LangGraph graph: `extract -> resolve -> wait for approval -> execute`.
 
-- The model only fills in a form. It has no tools, and anything but a task or follow-up is rejected.
+- The model only fills in a form. It has no tools, and anything it names outside a short list (create,
+  change, follow up, list, undo) is rejected. It is never sent your task titles.
 - Dates, teams and people are worked out by code. When it is unsure, the card asks you.
 - The graph pauses until you decide, and its state is kept in PostgreSQL, so a restart loses nothing.
 - Your command and team names go to Groq. Use made-up data.
@@ -111,6 +121,7 @@ retries make no duplicates. A Slack message that may have arrived is never repea
 - Each business's tokens are encrypted, visible only as their last four characters, and founder-only.
   Google sign-in uses a single-use state and PKCE.
 - Rate limits, a temporary lock after wrong passwords, and Cloudflare Turnstile against bots.
+- Password reset links are made by the founder, work once, last an hour and leave two-step login on.
 - Optional two-step login (RFC 6238). The secret is encrypted, each code works once, and wrong codes
   count towards the lock.
 - The application's database role cannot change tables or rewrite the activity record. The one

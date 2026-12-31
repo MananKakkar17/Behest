@@ -96,3 +96,7 @@ class Notion:
 
     def update_page(self, page_id: str, values: dict) -> None:
         self._call("PATCH", f"/v1/pages/{page_id}", {"properties": values})
+
+    def trash_page(self, page_id: str) -> None:
+        """Moves it to Notion's trash, where the business can still get it back."""
+        self._call("PATCH", f"/v1/pages/{page_id}", {"in_trash": True})

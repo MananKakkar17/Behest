@@ -86,16 +86,39 @@ export type CardPayload = {
   assignee_id?: string | null;
   priority?: "low" | "medium" | "high";
   due_date: string | null;
+  task_id?: string | null;
+  status?: TaskStatus | null;
+  target_id?: string;
 };
 export type Action = {
   id: string;
-  type: "create_task" | "create_followup";
+  type: "create_task" | "create_followup" | "update_task" | "undo";
   state: "pending" | "approved" | "rejected";
   payload: CardPayload;
   notes: string[];
   depends_on: string | null;
+  about: string;
+  can_undo: boolean;
+  undone: boolean;
 };
-export type CommandResult = { id: string; text: string; source: string; unclear: string[]; actions: Action[] };
+export type Listed = {
+  id: string;
+  title: string;
+  team: string;
+  assignee: string | null;
+  priority: "low" | "medium" | "high";
+  status: TaskStatus;
+  due_date: string | null;
+  overdue: boolean;
+};
+export type CommandResult = {
+  id: string;
+  text: string;
+  source: string;
+  unclear: string[];
+  actions: Action[];
+  answer: { tasks: Listed[]; more: number } | null;
+};
 export type TaskStatus = "open" | "in_progress" | "done";
 /** Finance is sent only the first block; everyone else gets the rest too. */
 export type TaskItem = {

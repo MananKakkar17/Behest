@@ -21,6 +21,7 @@ from app.models import (
     Invite,
     LoginAttempt,
     OAuthState,
+    PasswordReset,
     ProposedAction,
     SpentQuota,
     Task,
@@ -82,6 +83,7 @@ def workspace(db: Session, workspace_id: uuid.UUID) -> None:
         Integration,
         OAuthState,
         Invite,
+        PasswordReset,
         User,
         Team,
     ):
@@ -100,9 +102,10 @@ def person(db: Session, user: User) -> None:
     )
     db.execute(cards.values(notes=[]))
     db.execute(cards.where(ProposedAction.state == "rejected").values(payload={}))
-    db.execute(update(Command).where(Command.id.in_(mine)).values(text="", unclear=[], source=""))
+    blank = update(Command).where(Command.id.in_(mine))
+    db.execute(blank.values(text="", unclear=[], source="", asks=None))
     db.execute(update(Task).where(Task.assignee_id == user.id).values(assignee_id=None))
-    for model in (UserSession, AgentToken, OAuthState):
+    for model in (UserSession, AgentToken, OAuthState, PasswordReset):
         db.execute(delete(model).where(model.user_id == user.id))
     db.execute(delete(Invite).where(Invite.email == email, Invite.workspace_id == user.workspace_id))
     db.execute(delete(LoginAttempt).where(LoginAttempt.email == email))

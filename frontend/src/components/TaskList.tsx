@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type Me, type Member, type TaskItem, type Team } from "../lib/api";
+import { day } from "../lib/format";
 import { Button, Card, Field, Notice, Select } from "./ui";
 
 const PRIORITY = { low: "Low priority", medium: "Medium priority", high: "High priority" };
 const STATUS = { open: "To do", in_progress: "In progress", done: "Done" };
 
-const day = (value: string) =>
-  new Date(`${value}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const money = (value: string) => Number(value).toLocaleString("en-IN", { minimumFractionDigits: 2 });
 
 function useSave(task: TaskItem) {

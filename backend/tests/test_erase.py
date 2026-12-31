@@ -67,7 +67,10 @@ def use_everything(founder) -> None:
     founder.post("/api/agent-tokens", json={"name": "My assistant"})
     send(founder)
     founder.post("/api/invites", json={"email": "later@example.com", "role": "finance"})
-    join(founder, "member", "Sales")
+    member, _ = join(founder, "member", "Sales")
+    member_id = member.get("/api/auth/me").json()["id"]
+    founder.app.state.limiter.reset()
+    founder.post(f"/api/members/{member_id}/reset-link")
     other = browser(founder.app)
     email = founder.get("/api/auth/me").json()["email"]
     other.post("/api/auth/login", json={"email": email, "password": "wrong-password-000"})

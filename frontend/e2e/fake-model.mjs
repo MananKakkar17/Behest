@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 
 const action = (values) => ({
-  title: null, team: null, assignee: null, priority: null,
+  title: null, team: null, assignee: null, priority: null, task: null, status: null,
   due_phrase: null, refers_to: null, when_phrase: null, ...values,
 });
 
@@ -66,7 +66,7 @@ createServer((request, response) => {
       return response.end("ready");
     }
     const command = JSON.parse(body).messages.at(-1).content;
-    const extraction = {
+    let extraction = {
       actions: [
         action({
           type: "create_task",
@@ -77,6 +77,12 @@ createServer((request, response) => {
       ],
       unclear: [],
     };
+    // The three commands that work on tasks that already exist.
+    if (command.startsWith("Mark ")) {
+      extraction = { actions: [action({ type: "update_task", task: "influencer review", status: "done" })], unclear: [] };
+    }
+    if (command.startsWith("What is on my list")) extraction = { actions: [action({ type: "show_list" })], unclear: [] };
+    if (command.startsWith("Undo")) extraction = { actions: [action({ type: "undo" })], unclear: [] };
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(extraction) } }], usage: { total_tokens: 1 } }));
   });
